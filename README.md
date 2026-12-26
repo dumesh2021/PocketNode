@@ -1,3 +1,16 @@
+<p align="center">
+  <img src="./mark.svg" width="88" height="88" alt="Pocket Node logo">
+</p>
+
+<h1 align="center">Pocket Node 0.23.0</h1>
+
+<p align="center">
+  Turn a Windows PC into a lightweight local web host, personal cloud, SQLite/DB manager, and Node.js backend runner — with 1-click optional plugins.<br>
+  <a href="https://github.com/dumesh2021/PocketNode/releases/latest"><strong>Download Windows Installer</strong></a>
+</p>
+
+---
+
 # Pocket Node 0.23.0 — Multilingual Help & Documentation
 
 ## User guides and developer documentation
