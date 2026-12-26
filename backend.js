@@ -1,3 +1,4 @@
+import {isHidden} from './visibility.js'
 const $=id=>document.getElementById(id)
 let busy=false,example='',polling=false,revision=0
 function display(state){
@@ -53,4 +54,4 @@ $('root').oninput=reset
 $('example').onclick=()=>{reset();$('root').value=example;$('worker').checked=true;request('inspect')}
 for(const action of ['inspect','start','stop','restart','install'])$(action).onclick=()=>request(action)
 request('state')
-setInterval(()=>{if(!document.hidden)request('state')},1500)
+setInterval(()=>{if(!isHidden())request('state')},1500)

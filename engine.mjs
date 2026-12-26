@@ -5,7 +5,7 @@ import { statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 
 export function engine(){
- let listener, started, busy=false
+ let listener, started, busy=false,closed=false
  const status=()=>({port:listener?.address()?.port||null,seconds:listener?Math.floor((Date.now()-started)/1000):0})
  async function stop(){
   if(!listener)return
@@ -14,7 +14,7 @@ export function engine(){
   await new Promise(resolve=>{old.close(resolve);old.closeAllConnections()})
  }
  async function control(action){
-  if(busy)throw Error('Busy')
+  if(busy||closed)throw Error('Busy')
   busy=true
   try{
    if(action==='stop'||action==='restart')await stop()
@@ -27,23 +27,27 @@ export function engine(){
     })
     next.listen(0,'127.0.0.1')
     await once(next,'listening')
+    if(closed){next.close();next.closeAllConnections();throw Error('Engine closed')}
     listener=next
     started=Date.now()
    }
    return status()
   }finally{busy=false}
  }
- return {control,status,stop}
+ return {control,status,stop,close(){closed=true;return stop()}}
 }
 
 export async function drives(names=process.platform==='win32'?
  [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(c=>c+':\\'):['/'],inspect=statfs){
- const result=await Promise.all(names.map(async name=>{
-  try{
-   const s=await inspect(name)
-   if(s.blocks>0)return {name,total:s.blocks*s.bsize,free:s.bavail*s.bsize}
-  }catch{/* Missing, locked or empty drive. */}
- }))
+ const result=new Array(names.length)
+ let next=0
+ async function worker(){
+  while(next<names.length){
+   const i=next++,name=names[i]
+   try{const s=await inspect(name);if(s.blocks>0)result[i]={name,total:s.blocks*s.bsize,free:s.bavail*s.bsize}}catch{/* Missing, locked or empty drive. */}
+  }
+ }
+ await Promise.all(Array.from({length:Math.min(4,names.length)},worker))
  return result.filter(Boolean)
 }
 export function parseCounters(output){

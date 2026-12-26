@@ -115,7 +115,7 @@ export async function inspectProject(path){
  return {root,framework,buildable,buildCommand:buildable?'npm run build':null,recommendation,outputs:ready.map(o=>o.path),warnings,spaSuggested:isProject&&/React|Vue|Vite|Angular|Svelte/.test(framework)}
 }
 
-async function npmCli(){
+export async function npmCli(){
  const base=dirname(process.execPath)
  for(const file of [join(base,'node_modules','npm','bin','npm-cli.js'),resolve(base,'../lib/node_modules/npm/bin/npm-cli.js'),resolve(base,'../node_modules/npm/bin/npm-cli.js')]){
   try{if((await stat(file)).isFile())return file}catch{}

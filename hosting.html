@@ -5,9 +5,9 @@
 <title>Web hosting | Pocket Node</title>
 <link rel="stylesheet" href="./cloud.css"><link rel="stylesheet" href="./hosting.css">
 <script type="module" src="./hosting.js"></script>
-</head>
+<link rel="stylesheet" href="./guide.css"></head>
 <body>
-<header>Pocket Node · v0.17.0<a href="./">Overview</a></header>
+<header><a class="pn-back" href="./" aria-label="Back to Overview" title="Back to Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a><span class="pn-brand">Pocket Node · v0.23.0</span><a href="./">Overview</a><a class="pn-help" href="./guide.html?section=hosting">Guide</a></header>
 <main>
 <div class="heading"><div><h1>Web hosting</h1><p>Host a website on your computer or local network. Pocket Node detects ready-to-serve production builds.</p></div><a href="./publish.html">Public hosting</a></div>
 <article>
@@ -45,6 +45,7 @@
 </div></div></div>
 <label><input id="spa" type="checkbox"> Enable SPA routing (React, Vue, Angular)</label>
 <p class="hint">For client-side routing, page refreshes can fall back to index.html. Missing assets and API requests still return 404.</p>
+<label><input type="checkbox" id="remember"> Restore this local website when Pocket Node opens</label><p class="hint">Only local static websites are restored automatically. Use Start at sign-in in the Windows tray to launch Pocket Node on Windows sign-in. Public links, LAN sites and attached backends are not automatically restored.</p>
 <button class="primary" id="start">Start site</button>
 </form>
 </article>
@@ -55,8 +56,9 @@
 <pre id="buildLogs" class="terminal" tabindex="0"></pre>
 </article>
 <div class="bar"><h2>Running sites</h2><span class="hint">Updates every 3 seconds</span><button id="refresh">Refresh</button></div>
+<div id="restoreStatus" role="status"></div>
 <div id="sites"></div>
 <details><summary>Phone cannot open the site?</summary><p>Connect both devices to the same Wi-Fi, select the Wi-Fi adapter and scan the QR. Guest networks can isolate devices. If Windows Firewall asks, allow Node.js on your trusted private network only. Keep the laptop awake. After a network change, stop and start the site again.</p></details>
-<p>Exiting Pocket Node stops all sites. Public hosting requires a separate configured connector.</p>
+<p>Exiting Pocket Node stops all active listeners. Explicitly saved local websites will restart when Pocket Node next opens. Stop a site to remove its restart setting. Public hosting requires a separate configured connector.</p>
 </main>
-</body></html>
+<div class="pn-support" role="contentinfo"><span>Developed by Neuradesk</span><a href="./guide.html?section=hosting">User guide</a><a href="./privacy.html">Privacy Policy</a><a href="./terms.html">Terms &amp; Conditions</a></div></body></html>

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plugins | Pocket Node</title>
+<link rel="stylesheet" href="./cloud.css"><link rel="stylesheet" href="./plugins.css">
+<script type="module" src="./plugins.js"></script>
+<link rel="stylesheet" href="./guide.css"></head>
+<body>
+<header><a class="pn-back" href="./" aria-label="Back to Overview" title="Back to Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a><span class="pn-brand">Pocket Node · v0.23.0</span><a href="./">Overview</a><a href="./hosting.html">Web hosting</a><a href="./publish.html">Public hosting</a><a class="pn-help" href="./guide.html?section=publish">Guide</a></header>
+<main>
+<div class="plugin-head">
+<div><h1>Plugins</h1><p>Keep Pocket Node lightweight on older PCs. Install optional connectors only when you need them — plugins use no background CPU or memory while idle.</p></div>
+<button id="refresh" type="button">Refresh</button>
+</div>
+<p id="message" role="alert"></p>
+<article id="job-box" hidden>
+<div class="bar compact"><h2 id="job-title">Installing plugin</h2><span id="job-phase" class="pill"></span><button id="job-cancel" type="button">Cancel</button></div>
+<progress id="job-progress" max="100" value="0"></progress>
+<p id="job-detail" class="hint"></p>
+</article>
+<p class="hint">Plugin folder: <code id="plugin-root">Loading…</code></p>
+<div id="plugin-list" class="plugin-grid"></div>
+</main>
+<div class="pn-support" role="contentinfo"><span>Developed by Neuradesk</span><a href="./guide.html?section=publish">User guide</a><a href="./privacy.html">Privacy Policy</a><a href="./terms.html">Terms &amp; Conditions</a></div>
+</body></html>

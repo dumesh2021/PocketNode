@@ -6,7 +6,7 @@ $csc=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(!(Test-Path -LiteralPath $csc)){throw '64-bit .NET Framework 4.7.2 or later is required.'}
 $version='1.0.2903.40'
 $libs=@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')
-$ready=(Test-Path -LiteralPath 'PocketNode.exe') -and (Test-Path -LiteralPath 'windows\desktop-0.17.0.built')
+$ready=(Test-Path -LiteralPath 'PocketNode.exe') -and (Test-Path -LiteralPath 'windows\desktop-0.23.0.built')
 foreach($name in $libs){if(!(Test-Path -LiteralPath $name)){$ready=$false}}
 if($Force -or !$ready){
  $haveLibs=$true
@@ -40,26 +40,32 @@ if($Force -or !$ready){
  $opts=@('/nologo','/target:winexe','/platform:x64','/optimize+','/win32icon:windows\app.ico','/r:System.Windows.Forms.dll','/r:System.Drawing.dll')
  $facade=Join-Path (Split-Path $csc -Parent) 'Facades\System.Runtime.dll'
  if(Test-Path -LiteralPath $facade){$opts+=('/r:'+$facade)}
- & $csc @opts '/r:Microsoft.Web.WebView2.Core.dll' '/r:Microsoft.Web.WebView2.WinForms.dll' '/out:PocketNode.exe' 'windows\Tray.cs' 'windows\DesktopWindow.cs'
+ & $csc @opts '/r:Microsoft.Web.WebView2.Core.dll' '/r:Microsoft.Web.WebView2.WinForms.dll' '/out:PocketNode.exe' 'windows\Tray.cs' 'windows\DesktopWindow.cs' 'windows\ReleaseInfo.cs' 'windows\Requirements.cs' 'windows\InstallSupport.cs' '/r:Microsoft.CSharp.dll'
  if($LASTEXITCODE -ne 0){throw 'Desktop launcher compilation failed. Check the output above.'}
- Set-Content -LiteralPath 'windows\desktop-0.17.0.built' -Value '0.17.0'
+ Set-Content -LiteralPath 'windows\desktop-0.23.0.built' -Value '0.23.0'
  Write-Host 'PocketNode.exe built successfully.'
 }
 if($Installer){
  Add-Type -AssemblyName System.IO.Compression.FileSystem
  $opts=@('/nologo','/target:winexe','/platform:x64','/optimize+','/win32icon:windows\app.ico','/r:System.Windows.Forms.dll','/r:System.Drawing.dll')
- $files=@('PocketNode.exe','desktop.mjs','channels.mjs','providers.mjs','mail.js','auth.css','auth.mjs','google.mjs','auth.html','auth.js','sdk.js','login.html','monitor.mjs','package.json','mark.svg','index.html','style.css','view.js','local.js','identity.mjs','engine.mjs','files.mjs','cloud-collections.mjs','cloud-bundle.mjs','hosting-project.mjs','hosting-tls.mjs','dashboard-port.mjs','README.md','CHANGELOG.md')
- $files+=$libs
- foreach($module in 'backend','hosting','database','cloud','publish'){
-  foreach($suffix in 'mjs','js','html','css'){
-   if(Test-Path -LiteralPath "$module.$suffix"){$files+="$module.$suffix"}
-  }
- }
- $files+=@('example-site/index.html','example-site/site.css','example-api/server.js','example-api/package.json','qr/package.json','qr/LICENSE','qr/index.js','qr/QR8bitByte.js','qr/QRBitBuffer.js','qr/QRErrorCorrectLevel.js','qr/QRMaskPattern.js','qr/QRMath.js','qr/QRMode.js','qr/QRPolynomial.js','qr/QRRSBlock.js','qr/QRUtil.js')
+ $common=@('windows\ReleaseInfo.cs','windows\InstallSupport.cs','/r:Microsoft.CSharp.dll','/resource:windows\package-files.txt,package-files.txt')
+ & $csc @opts @common '/out:PocketNode-Uninstall.exe' 'windows\Uninstall.cs'
+ if($LASTEXITCODE -ne 0){throw 'Uninstaller compilation failed'}
+ & node release-package.mjs --manifest windows/payload.manifest
+ if($LASTEXITCODE -ne 0){throw 'Package validation failed'}
+ $files=Get-Content -LiteralPath 'windows\package-files.txt' | Where-Object {$_ -and !$_.StartsWith('#')}
  $payload=Join-Path $PSScriptRoot 'payload.zip'
  $zip=[IO.Compression.ZipArchive]::new([IO.File]::Create($payload),[IO.Compression.ZipArchiveMode]::Create)
- try{foreach($file in $files){[void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root $file),$file)}}finally{$zip.Dispose()}
- & $csc @opts '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' '/r:Microsoft.CSharp.dll' '/resource:windows\payload.zip,payload.zip' '/out:PocketNode-Setup.exe' 'windows\Setup.cs'
+ try{
+  foreach($file in $files){[void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root $file),$file)}
+  [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $PSScriptRoot 'payload.manifest'),'PocketNode.manifest')
+ }finally{$zip.Dispose()}
+ & $csc @opts @common '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' '/resource:windows\payload.zip,payload.zip' '/out:PocketNode-Setup.exe' 'windows\Setup.cs' 'windows\Requirements.cs'
  if($LASTEXITCODE -ne 0){throw 'Setup compilation failed'}
+ $check=Start-Process -FilePath (Join-Path $root 'PocketNode-Setup.exe') -ArgumentList '--verify' -PassThru -Wait
+ if($check.ExitCode -ne 0){throw 'Setup integrity verification failed'}
+ $hash=(Get-FileHash -Algorithm SHA256 -LiteralPath 'PocketNode-Setup.exe').Hash.ToLowerInvariant()
+ Set-Content -LiteralPath 'PocketNode-Setup.exe.sha256' -Encoding ASCII -Value "$hash  PocketNode-Setup.exe"
+ Write-Host 'Unsigned installer built and payload verified.'
 }
 if($Launch){Start-Process -FilePath (Join-Path $root 'PocketNode.exe') -WorkingDirectory $root}

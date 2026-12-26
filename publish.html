@@ -1,9 +1,10 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Public hosting | Pocket Node</title><link rel="stylesheet" href="cloud.css"><script type="module" src="publish.js"></script></head>
-<body><header>Pocket Node<a href="./">Overview</a></header><main><h1>Public hosting</h1>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Public hosting | Pocket Node</title><link rel="stylesheet" href="cloud.css"><script type="module" src="publish.js"></script><link rel="stylesheet" href="./guide.css"></head>
+<body><header><a class="pn-back" href="./" aria-label="Back to Overview" title="Back to Overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a><span class="pn-brand">Pocket Node</span><a href="./">Overview</a><a class="pn-help" href="./guide.html?section=publish">Guide</a></header><main><h1>Public hosting</h1>
 <p>Share one static website over HTTPS through Cloudflare. Keep this computer and Pocket Node running.</p>
 <p role="alert" id="message"></p>
-<article><div class="bar"><h2>Cloudflare connector</h2><button id="refresh">Refresh</button></div><p id="status"></p>
-<details id="install"><summary>Install cloudflared</summary><p>Use the <a href="https://developers.cloudflare.com/tunnel/downloads/" target="_blank" rel="noreferrer">official Windows download</a>. Install cloudflared.exe on PATH, then open a new terminal and restart Pocket Node.</p></details></article>
+<article><div class="bar"><h2>Cloudflare connector</h2><div><a class="button" href="./plugins.html">Plugins</a><button id="refresh">Refresh</button></div></div><p id="status"></p>
+<div id="plugin-box" hidden><button type="button" id="install-plugin" class="primary">1-Click Install cloudflared plugin (~38 MB)</button><button type="button" id="cancel-plugin" hidden>Cancel</button><p id="plugin-status"></p></div>
+<details id="install"><summary>Manual / offline setup instructions</summary><p>Use the <a href="https://developers.cloudflare.com/tunnel/downloads/" target="_blank" rel="noreferrer">official Windows download</a>. Either install <code>cloudflared.exe</code> on PATH or place it inside your <code>PocketNode-data/plugins/cloudflared/</code> folder, then click Refresh.</p></details></article>
 <article id="setup"><h2>Publish a website</h2>
 <p>First start a site in <a href="./hosting.html">Web hosting</a> using This computer only.</p>
 <form id="form"><label>Local site<br><select id="site" required></select></label>
@@ -21,4 +22,4 @@
 <p id="folder"></p><a target="_blank" rel="noreferrer" id="link"></a>
 <p id="result"></p><button id="verify">Verify HTTPS</button><button id="copy">Copy URL</button>
 <p>Stopping disconnects the connector. Custom DNS records remain in your Cloudflare account.</p></article>
-</main></body></html>
+</main><div class="pn-support" role="contentinfo"><span>Developed by Neuradesk</span><a href="./guide.html?section=publish">User guide</a><a href="./privacy.html">Privacy Policy</a><a href="./terms.html">Terms &amp; Conditions</a></div></body></html>

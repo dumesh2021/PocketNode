@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process'
 import {Worker} from 'node:worker_threads'
+import {randomUUID} from 'node:crypto'
 import {createServer,createConnection} from 'node:net'
 import {once} from 'node:events'
 import {readFile} from 'node:fs/promises'
@@ -56,7 +57,7 @@ function ready(port){
  })
 }
 export function backend(store){
- let config,job,timer,closed=false,busy=false,attempts=0,phase='Idle'
+ let config,job,timer,closed=false,busy=false,attempts=0,phase='Idle',generation=0,recovering=false
  const logs=[]
  function log(text){
   let line=String(text).slice(-4096).trimEnd()
@@ -64,10 +65,24 @@ export function backend(store){
   logs.push(new Date().toLocaleTimeString()+'  '+line)
   if(logs.length>100)logs.shift()
  }
+ async function probe(current){
+  if(!current||job!==current||current.stopping||phase!=='Running')return false
+  if(current.probedAt&&Date.now()-current.probedAt<500)return current.ready
+  if(!current.probe)current.probe=ready(current.port).then(value=>{
+   current.ready=Boolean(value&&job===current&&!current.stopping);current.probedAt=Date.now();return current.ready
+  }).finally(()=>{current.probe=null})
+  return current.probe
+ }
+ function warm(current){
+  if(job!==current||current.stopping||closed)return
+  probe(current).then(ok=>{if(!ok&&job===current&&!current.stopping&&!closed&&Date.now()-current.started<10000){
+   current.readyTimer=setTimeout(()=>warm(current),500);current.readyTimer.unref()
+  }}).catch(()=>{})
+ }
  async function state(){
   const current=job
-  const live=phase==='Running'&&current&&await ready(config.port)&&job===current
-  return {example,phase,logs,attempts,active:Boolean(job||timer),installing:phase==='Installing',
+  const live=await probe(current)&&job===current
+  return {example,phase,logs,attempts,active:Boolean(job||timer||recovering),installing:phase==='Installing',
    app:config?.app,mode:config?.mode,port:config?.port,url:live?'http://'+host+':'+config.port+'/':null}
  }
  function run(install=false){
@@ -89,31 +104,48 @@ export function backend(store){
    }
   }catch(e){phase='Failed';log(e.message);check(false,'Launch failed: '+e.code)}
   phase=install?'Installing':'Running'
-  const current=job={child,worker}
+  if(!install)config.id=randomUUID()
+  const current=job={child,worker,port,ready:false,started:Date.now()}
   log(phase+' '+app.name)
-  for(const stream of [child.stdout,child.stderr])stream?.on('data',log)
-  child.on('error',e=>log(e.message))
-  child.once(worker?'exit':'close',code=>{
+  for(const stream of [child.stdout,child.stderr])stream?.on('data',data=>{if(job===current)log(data)})
+  child.on('error',e=>{if(job===current)log(e.message)})
+  const finished=code=>{
    if(job!==current)return
-   job=null
+   clearTimeout(current.readyTimer);job=null
    log('Exit code '+code)
    phase=current.stopping?'Stopped':install?(code===0?'Installed':'Install failed'):code===0?'Stopped':'Crashed'
    if(phase==='Crashed'&&config.auto&&!closed&&attempts<3){
     phase='Retry pending'
     const delay=1000*2**attempts++
-    timer=setTimeout(()=>{timer=null;try{run()}catch(e){log(e.message)}},delay)
+    const token=generation,previous=config
+    timer=setTimeout(async()=>{
+     timer=null;recovering=true
+     try{
+      await locate(previous.app.root,previous.app.entry)
+      await available(previous.port)
+      if(closed||generation!==token||config!==previous||job)return
+      run()
+     }catch{
+      if(generation===token&&!closed){phase='Recovery blocked';log('Recovery blocked: original port or entry unavailable. Check the project and restart manually.')}
+     }finally{if(generation===token)recovering=false}
+    },delay)
    }
-  })
+  }
+  child.once('exit',finished)
+  if(!worker)child.once('close',finished)
+  if(!install)warm(current)
  }
  async function stop(){
-  clearTimeout(timer);timer=null
+  generation++;recovering=false;clearTimeout(timer);timer=null
   const current=job
   if(current){
-   current.stopping=true
+   current.stopping=true;current.ready=false;clearTimeout(current.readyTimer)
    if(current.worker)await current.child.terminate()
    else await new Promise((resolve,reject)=>{
-    const timeout=setTimeout(()=>reject(Error('Stop timed out')),5000)
-    current.child.once('close',()=>{clearTimeout(timeout);resolve()})
+    const force=setTimeout(()=>{try{current.child.kill('SIGKILL')}catch{}},2500)
+    const done=()=>{clearTimeout(force);clearTimeout(timeout);current.child.off('exit',done);current.child.off('close',done);resolve()}
+    const timeout=setTimeout(()=>{clearTimeout(force);current.child.off('exit',done);current.child.off('close',done);reject(Error('Stop timed out'))},5000)
+    current.child.once('exit',done);current.child.once('close',done)
     current.child.kill()
    })
   }
@@ -135,13 +167,13 @@ export function backend(store){
      await available(config.port);run()
     }else{
      check(action==='start'||action==='install','Invalid action')
-     check(!job&&!timer,'Stop the current job first',409)
+     check(!job&&!timer&&!recovering,'Stop the current job first',409)
      check(data.trusted===true,'Confirm the project is trusted')
      const app=await inspect(data.root,data.entry)
      const install=action==='install'
      check(install||app.entry,'Choose an existing .js, .mjs or .cjs entry file')
      const database=!install&&data.database?await store.path(data.database):null
-     config={app,database,mode:install?'install':data.worker?'worker':'process',auto:data.auto===true,
+     config={id:randomUUID(),app,database,mode:install?'install':data.worker?'worker':'process',auto:data.auto===true,
       port:install?0:await available(data.port??0),env:install?{}:variables(data.env)}
      logs.length=0;attempts=0;run(install)
     }
@@ -149,5 +181,5 @@ export function backend(store){
    }finally{busy=false}
   }catch(e){fail(res,e)}
  }
- return {route,close(){closed=true;return stop()}}
+ return {route,proxyTarget(){return !closed&&phase==='Running'&&job?.ready&&!job.stopping?{id:config.id,port:config.port,name:config.app.name}:null},diagnostics:()=>({phase,attempts,active:Boolean(job||timer||recovering),ready:Boolean(job?.ready),port:config?.port||null}),close(){closed=true;return stop()}}
 }

@@ -14,10 +14,11 @@ internal sealed class DesktopWindow : Form {
  readonly Label status=new Label();
  readonly Action<string> failure;
  bool initialized, closing, announced;
+ bool? lastNativeHidden;
  public DesktopWindow(string privateUrl,Action<string> onFailure){
   dashboard=new Uri(privateUrl);
   failure=onFailure;
-  Text="Pocket Node 0.17.0";
+  Text="Pocket Node "+ReleaseInfo.Version;
   Size=new Size(1160,790);
   MinimumSize=new Size(760,550);
   StartPosition=FormStartPosition.CenterScreen;
@@ -33,6 +34,8 @@ internal sealed class DesktopWindow : Form {
   status.Text="Starting Pocket Node...";
   Controls.Add(view);Controls.Add(status);status.BringToFront();
   Shown+=async (s,e)=>await Initialize();
+  VisibleChanged+=(s,e)=>SendVisibility();
+  Resize+=(s,e)=>SendVisibility();
   FormClosing+=(s,e)=>{
    if(closing||e.CloseReason==CloseReason.WindowsShutDown||e.CloseReason==CloseReason.TaskManagerClosing)return;
    e.Cancel=true;Hide();
@@ -85,6 +88,20 @@ internal sealed class DesktopWindow : Form {
     string message;
     try{message=e.TryGetWebMessageAsString();}catch{return;}
     string page,reply,description;
+    if(message=="open-installed-apps"){
+     if(IsPage(e.Source,"release.html")&&IsPage(core.Source,"release.html")){
+      try{Process.Start(new ProcessStartInfo("ms-settings:appsfeatures"){UseShellExecute=true});}
+      catch(Exception ex){MessageBox.Show(ex.Message,"Pocket Node");}
+     }
+     return;
+    }
+    if(message=="open-firewall-settings"){
+     if(IsPage(e.Source,"security.html")&&IsPage(core.Source,"security.html")){
+      try{Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System),"wf.msc")){UseShellExecute=true});}
+      catch(Exception ex){MessageBox.Show("Unable to open Windows Firewall settings: "+ex.Message,"Pocket Node");}
+     }
+     return;
+    }
     if(message=="choose-hosting-folder"){page="hosting.html";reply="hosting-folder:";description="Choose a local website project or static output folder";}
     else if(message=="choose-cloud-folder"){page="cloud/";reply="cloud-folder:";description="Choose a dedicated folder for your personal cloud";}
     else return;
@@ -99,15 +116,17 @@ internal sealed class DesktopWindow : Form {
     }));
    };
    core.DownloadStarting+=(s,e)=>{
-    // Only allow our authenticated cloud route to use the native Save As dialog.
-    if((!IsPage(e.DownloadOperation.Uri,"cloud/download")&&!IsPage(e.DownloadOperation.Uri,"cloud/bundle"))||!IsPage(core.Source,"cloud/")){e.Cancel=true;return;}
+    // Restrict native downloads to exact dashboard routes and their own pages.
+    bool cloudDownload=(IsPage(e.DownloadOperation.Uri,"cloud/download")||IsPage(e.DownloadOperation.Uri,"cloud/bundle"))&&IsPage(core.Source,"cloud/");
+    bool databaseDownload=(IsPage(e.DownloadOperation.Uri,"database/export")||IsPage(e.DownloadOperation.Uri,"database/export-table")||IsPage(e.DownloadOperation.Uri,"database/download-backup"))&&IsPage(core.Source,"database.html");
+    if(!cloudDownload&&!databaseDownload){e.Cancel=true;return;}
     var deferral=e.GetDeferral();
     e.Handled=true;
     BeginInvoke(new Action(()=>{
      try{
       if(closing){e.Cancel=true;return;}
       using(var picker=new SaveFileDialog()){
-       picker.Title="Save cloud file";picker.FileName=Path.GetFileName(e.ResultFilePath);
+       picker.Title="Save Pocket Node file";picker.FileName=Path.GetFileName(e.ResultFilePath);
        picker.Filter="All files (*.*)|*.*";picker.AddExtension=false;picker.OverwritePrompt=true;
        if(picker.ShowDialog(this)!=DialogResult.OK){e.Cancel=true;return;}
        // Never overwrite an existing file, including the original shared file.
@@ -124,13 +143,20 @@ internal sealed class DesktopWindow : Form {
     }));
    };
    core.NavigationCompleted+=(s,e)=>{
-    if(e.IsSuccess){status.Visible=false;view.Visible=true;view.BringToFront();}
+    if(e.IsSuccess){status.Visible=false;view.Visible=true;view.BringToFront();lastNativeHidden=null;SendVisibility();}
     else{status.Text="Dashboard could not load. Exit Pocket Node from the tray and reopen it.";status.Visible=true;status.BringToFront();}
    };
    core.Navigate(dashboard.AbsoluteUri);
   }catch(Exception e){
    if(!closing&&!IsDisposed)failure("Could not initialize the desktop window. Ensure Microsoft Edge WebView2 Runtime is installed, then reopen Pocket Node.\n\n"+e.Message);
   }
+ }
+ void SendVisibility(){
+  try{
+   var core=view.CoreWebView2;
+   bool hidden=!Visible||WindowState==FormWindowState.Minimized;
+   if(core!=null&&IsDashboard(core.Source)&&lastNativeHidden!=hidden){core.PostWebMessageAsString(hidden?"dashboard-visibility:hidden":"dashboard-visibility:visible");lastNativeHidden=hidden;}
+  }catch{}
  }
  public void Reveal(){
   if(IsDisposed||closing)return;

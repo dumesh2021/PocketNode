@@ -43,6 +43,7 @@ export function publisher(sites,{find=executable,launch=spawn,exists=existsSync}
   check(!active,'Stop the current publication first',409)
   const site=sites.get(data.port)
   check(site&&!site.lan&&site.id===data.id,'Select a running local website')
+  check(!site.proxy,'Detach the local API proxy before public hosting')
   check(!site.auth?.required||data.kind==='custom','Protected sites require a registered custom HTTPS domain')
   check(data.confirm===true,'Confirm public access')
   check(['quick','custom'].includes(data.kind),'Invalid mode')
@@ -93,5 +94,5 @@ export function publisher(sites,{find=executable,launch=spawn,exists=existsSync}
    json(res,state())
   }catch(e){fail(res,e)}
  }
- return {route,stop,remove(site){if(active?.site===site)stop('Local site stopped.')}}
+ return {route,stop,isActive:()=>Boolean(active),remove(site){if(active?.site===site)stop('Local site stopped.')}}
 }

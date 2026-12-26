@@ -2,13 +2,13 @@ import {createHash,randomUUID} from 'node:crypto'
 import {join} from 'node:path'
 import {lstat,realpath} from 'node:fs/promises'
 import {DatabaseSync} from 'node:sqlite'
-import {body,check,json,locate,mediaFile} from './files.mjs'
+import {body,check,json,locate,mediaFile,samePath} from './files.mjs'
 
 // Collection metadata is scoped to the canonical selected root, outside the share.
 export async function collections(req,res,url,root,store,admin){
  await locate(root,'');await store.directory()
  const file=join(store.root,'.pocket-cloud.sqlite')
- try{const i=await lstat(file);check(i.isFile()&&!i.isSymbolicLink()&&i.nlink===1&&await realpath(file)===file,'Invalid collection database')}catch(e){if(e.code!=='ENOENT')throw e}
+ try{const i=await lstat(file);check(i.isFile()&&!i.isSymbolicLink()&&i.nlink===1&&samePath(await realpath(file),file),'Invalid collection database')}catch(e){if(e.code!=='ENOENT')throw e}
  const scope=createHash('sha256').update(process.platform==='win32'?root.toLowerCase():root).digest('hex')
  check(req.method==='GET'||admin&&req.method==='POST','Only the local administrator can edit collections',403)
  const data=req.method==='POST'?await body(req,65536):null

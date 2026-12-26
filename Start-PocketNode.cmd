@@ -1,8 +1,8 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo Pocket Node 0.17.0 - Desktop
-if exist "PocketNode.exe" if exist "windows\desktop-0.17.0.built" if exist "Microsoft.Web.WebView2.Core.dll" if exist "Microsoft.Web.WebView2.WinForms.dll" if exist "WebView2Loader.dll" (
+echo Pocket Node 0.23.0 - Desktop
+if exist "PocketNode.exe" if exist "windows\desktop-0.23.0.built" if exist "Microsoft.Web.WebView2.Core.dll" if exist "Microsoft.Web.WebView2.WinForms.dll" if exist "WebView2Loader.dll" (
   start "" "%~dp0PocketNode.exe"
   exit /b 0
 )

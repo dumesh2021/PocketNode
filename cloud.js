@@ -1,14 +1,18 @@
+import {isHidden} from './visibility.js'
 const $=id=>document.getElementById(id)
 const admin=document.body.dataset.mode==='admin'
 let path='',timer,items=[],mode='all',layout='grid',gallery=[],currentImage=0,requestId=0
 let photoItems=[],photoIndex=null,photoLimit=120,photoRequest=0,photoBusy=false,canWrite=false,driveLoaded=false
 let collection={favorites:[],albums:[]},selected=new Set()
+let driveOffset=0,drivePartial=false,listController,devicePolling=false,uploadRequest,uploadCancelled=false
+const pageSize=120
 const note=t=>$('message').textContent=t
 function run(fn){return async()=>{note('');try{await fn()}catch(e){note(e.message)}}}
-async function api(route,data){
- const options=data===undefined?{}:{method:'POST',body:data instanceof File?data:JSON.stringify(data)}
+async function api(route,data,signal){
+ const options=data===undefined?{signal}:{method:'POST',body:data instanceof File?data:JSON.stringify(data),signal}
  const r=await fetch(route,options)
  const result=await r.json()
+ if(Array.isArray(result)&&r.headers.get('X-Pocket-Node-Partial')==='true')result.partial=true
  if(!r.ok){
   if(r.status===401&&!admin)login()
   throw Error(result.error||'Request failed')
@@ -18,7 +22,7 @@ async function api(route,data){
 function login(){
  $('browser').hidden=true
  if($('preview').open)$('preview').close()
- requestId++;photoRequest++;photoBusy=false;photoIndex=null;photoItems=[];items=[];path='';driveLoaded=false;collection={favorites:[],albums:[]};selected.clear()
+ listController?.abort();requestId++;photoRequest++;photoBusy=false;photoIndex=null;photoItems=[];items=[];path='';driveLoaded=false;collection={favorites:[],albums:[]};selected.clear()
  $('rows').replaceChildren();$('photo-rows').replaceChildren()
  $('connection').textContent='Sign in required'
  $('setup').innerHTML='<article><h2>Sign in</h2><p>Enter the password shown on your computer.</p><form><input type="password" required autocomplete="off" aria-label="Sharing password" id="password"><button class="primary">Sign in</button></form></article>'
@@ -44,6 +48,7 @@ async function init(){
    $('browse').onclick=()=>window.chrome.webview.postMessage('choose-cloud-folder')
   }
   $('folder').value=state.root
+  if(state.notice)note(state.notice)
   $('select').onclick=run(async()=>{await api('select',{path:$('folder').value.trim()});path='';items=[];driveLoaded=false;photoRequest++;photoIndex=null;photoItems=[];photoBusy=false;collection={favorites:[],albums:[]};selected.clear();await init()})
   if(!state.root)return
   const box=document.createElement('article')
@@ -64,7 +69,11 @@ async function init(){
    canvas.width=canvas.height=(s.qr.length+8)*8
    c.fillStyle='white';c.fillRect(0,0,canvas.width,canvas.height);c.fillStyle='black'
    s.qr.forEach((row,y)=>row.forEach((on,x)=>{if(on)c.fillRect((x+4)*8,(y+4)*8,8,8)}))
-   showDevices(state);timer=setInterval(run(async()=>showDevices(await api('state'))),5000)
+   showDevices(state);timer=setInterval(async()=>{
+    if(devicePolling||isHidden())return
+    devicePolling=true
+    try{await showDevices(await api('state'))}catch{note('Connection interrupted. Retrying sharing status…')}finally{devicePolling=false}
+   },5000)
   }
  }else{
   $('connection').textContent='Connected via Wi-Fi'
@@ -97,9 +106,12 @@ function breadcrumbs(){
 }
 async function list(next){
  const id=++requestId
- const rows=await api('list?path='+enc(next))
- if(id!==requestId)return
- path=next;items=rows.map(x=>({...x,path:next?next+'/'+x.name:x.name}));driveLoaded=true;breadcrumbs();renderDrive()
+ listController?.abort();listController=new AbortController()
+ try{
+  const rows=await api('list?path='+enc(next),undefined,listController.signal)
+  if(id!==requestId)return
+  path=next;drivePartial=Boolean(rows.partial);driveOffset=0;items=rows.map(x=>({...x,path:next?next+'/'+x.name:x.name}));driveLoaded=true;breadcrumbs();renderDrive()
+ }catch(e){if(e.name!=='AbortError')throw e}
 }
 function openPreview(item){
  gallery=(mode==='photos'?visiblePhotos():visibleDrive()).filter(x=>x.preview)
@@ -153,10 +165,15 @@ function driveCard(item){
 }
 function renderDrive(){
  const rows=visibleDrive(),container=$('rows')
- $('summary').textContent=rows.filter(x=>x.dir).length+' folders · '+rows.filter(x=>!x.dir).length+' files'
+ driveOffset=Math.min(driveOffset,Math.max(0,Math.floor((rows.length-1)/pageSize)*pageSize))
+ const page=rows.slice(driveOffset,driveOffset+pageSize),folders=rows.filter(x=>x.dir).length
+ $('summary').textContent=folders+' folders · '+(rows.length-folders)+' files'+(drivePartial?' · Partial listing (20,000 entries examined)':'')
+ $('drive-pagination').hidden=rows.length<=pageSize
+ $('drive-page').textContent=rows.length?(driveOffset+1)+'–'+(driveOffset+page.length)+' of '+rows.length:''
+ $('drive-prev').disabled=!driveOffset;$('drive-next').disabled=driveOffset+pageSize>=rows.length
  container.replaceChildren()
  if(!rows.length){empty(container,'No items found',$('search').value?'Try another search.':'This folder is empty.');return}
- for(const [title,group] of [['Folders',rows.filter(x=>x.dir)],['Files',rows.filter(x=>!x.dir)]]){
+ for(const [title,group] of [['Folders',page.filter(x=>x.dir)],['Files',page.filter(x=>!x.dir)]]){
   if(!group.length)continue
   const section=element('section','drive-group'),grid=element('div',layout==='grid'?(title==='Folders'?'folder-grid':'grid'):'list')
   section.append(element('h2','section-heading',title),grid)
@@ -267,7 +284,11 @@ async function setMode(next,refresh=false){
 $('all').onclick=run(()=>setMode('all'));$('photos').onclick=run(()=>setMode('photos'))
 function setLayout(next){layout=next;for(const id of ['grid','table']){const b=$(id),active=(id==='grid'?'grid':'list')===next;b.classList.toggle('selected',active);b.setAttribute('aria-pressed',String(active))}renderDrive()}
 $('grid').onclick=()=>setLayout('grid');$('table').onclick=()=>setLayout('list')
-$('search').oninput=renderDrive;$('sort').onchange=renderDrive
+let searchTimer
+ $('search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(()=>{driveOffset=0;renderDrive()},160)}
+ $('sort').onchange=()=>{driveOffset=0;renderDrive()}
+ $('drive-prev').onclick=()=>{driveOffset=Math.max(0,driveOffset-pageSize);renderDrive()}
+ $('drive-next').onclick=()=>{driveOffset+=pageSize;renderDrive()}
 $('refresh').onclick=run(()=>list(path))
 $('photo-refresh').onclick=run(loadPhotos)
 for(const id of ['photo-search','photo-month','photo-sort'])$(id).addEventListener(id==='photo-search'?'input':'change',()=>{selected.clear();photoLimit=120;renderPhotos()})
@@ -286,13 +307,34 @@ $('create').onclick=run(async()=>{
  if(name){await api('mkdir?path='+enc(path)+'&name='+enc(name),{});await list(path)}
 })
 $('send').onclick=()=>$('pick').click()
+function uploadFile(current,file){
+ return new Promise((resolve,reject)=>{
+  const xhr=uploadRequest=new XMLHttpRequest();xhr.open('POST','upload?path='+enc(current)+'&name='+enc(file.name))
+  xhr.upload.onprogress=e=>{if(e.lengthComputable){const percent=Math.round(100*e.loaded/e.total);$('upload-progress').value=percent;$('upload-percent').textContent=percent+'%'+(percent===100?' · Finishing…':'')}}
+  xhr.onload=()=>{
+   if(xhr.status>=200&&xhr.status<300)return resolve()
+   if(xhr.status===401&&!admin)login()
+   let error='Upload failed ('+xhr.status+')';try{error=JSON.parse(xhr.responseText).error||error}catch{}
+   reject(Error(error))
+  }
+  xhr.onerror=()=>reject(Error('Connection interrupted. Retry the file after reconnecting.'))
+  xhr.onabort=()=>reject(Error('Upload cancelled. Check the folder before retrying.'))
+  xhr.send(file)
+ })
+}
+$('upload-cancel').onclick=()=>{uploadCancelled=true;uploadRequest?.abort()}
 $('pick').onchange=run(async()=>{
  const current=path,files=Array.from($('pick').files)
- $('pick').value='';$('send').disabled=true
+ $('pick').value='';$('send').disabled=true;uploadCancelled=false;$('upload-status').hidden=!files.length
  try{for(const f of files){
+  if(uploadCancelled)break
   if(f.size>536870912)throw Error('Maximum file size is 512 MiB')
+  $('upload-progress').value=0;$('upload-percent').textContent='0%'
   note('Uploading '+f.name)
-  await api('upload?path='+enc(current)+'&name='+enc(f.name),f)
- }note('Upload complete')}finally{$('send').disabled=false;photoIndex=null;photoItems=[];photoRequest++;photoBusy=false;await list(path);if(mode==='photos')await loadPhotos()}
+  await uploadFile(current,f)
+ }note(uploadCancelled?'Upload cancelled':'Upload complete')}finally{
+  uploadRequest=null;$('upload-status').hidden=true;$('send').disabled=false;photoIndex=null;photoItems=[];photoRequest++;photoBusy=false
+  if(!$('browser').hidden)try{await list(path);if(mode==='photos')await loadPhotos()}catch{}
+ }
 })
 init().catch(e=>{if(admin||e.message!=='Sign in')note(e.message)})

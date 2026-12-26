@@ -15,6 +15,9 @@ import {identity,matrix} from './identity.mjs'
 import {isIPv4} from 'node:net'
 import {builds,inspectProject,overlaps,validateOutput} from './hosting-project.mjs'
 import {importTLS} from './hosting-tls.mjs'
+import {proxy,apiPath} from './hosting-proxy.mjs'
+import {startupStore} from './hosting-startup.mjs'
+import {limiter,limited} from './security-limits.mjs'
 
 export function sameNetwork(ip,peer,mask){
  if(![ip,peer,mask].every(isIPv4)||mask==='0.0.0.0')return false
@@ -59,8 +62,13 @@ async function serve(site,req,res){
   }
   const peer=req.socket.remoteAddress
   if(site.lan)check(sameNetwork(site.ip,peer,site.mask))
+  const authEndpoint=req.url.startsWith('/_pn/')&&!['/_pn/login','/_pn/sdk.js','/_pn/methods','/_pn/session'].includes(req.url.split('?')[0])
+  const retry=site.totalLimit('all')||site.peerLimit(peer||'unknown')||(authEndpoint&&(site.authTotal('all')||site.authPeer(peer||'unknown')))
+  if(retry){site.securityEvent?.('hosted site rate limit');return limited(res,retry)}
+  if(authEndpoint)res.once('finish',()=>{if([401,403,429].includes(res.statusCode))site.securityEvent?.('hosted sign in denied')})
   if(site.secure&&Date.now()>=site.certExpires){res.writeHead(503,{'Content-Type':'text/plain'});return res.end('Certificate expired. Stop and start with a valid certificate.')}
   if(await site.access(site,req,res,publicRequest))return
+  if(site.proxy&&apiPath(req.url)){await proxy(site,req,res,site.backend,publicRequest);return}
   if(!['GET','HEAD'].includes(req.method)){res.writeHead(405,{Allow:'GET, HEAD'});return res.end()}
   const requested=decodeURIComponent(req.url.split('?')[0].slice(1))
   let path=requested
@@ -96,12 +104,13 @@ async function serve(site,req,res){
   res.writeHead(404,{'Content-Type':'text/plain'});res.end('Not found')
  }
 }
-export function hosting(interfaces=adapters,connector,store,getKeys,send){
+export function hosting(interfaces=adapters,connector,store,getKeys,send,backend,security){
  const sites=new Map(),builder=builds()
  const publishing=publisher(sites,connector)
- const auth=authentication(sites,store,getKeys,send)
+ const auth=authentication(sites,store,getKeys,send,security?.vault)
  const example=fileURLToPath(new URL('./example-site/',import.meta.url))
- let busy=false,closed=false
+ let busy=false,closed=false,restoring=true,restoreFailures=[],runtimeFailures=[]
+ const startup=startupStore(store)
  function stop(port){
   const site=sites.get(port)
   check(site,'Site already stopped',404)
@@ -110,7 +119,7 @@ export function hosting(interfaces=adapters,connector,store,getKeys,send){
   site.server.close()
   site.server.closeAllConnections()
  }
- async function start(data){
+ async function start(data,restored=false){
   check(sites.size<10,'Stop a site first')
   const project=await inspectProject(data.root)
   const chosen=data.output??project.recommendation
@@ -125,6 +134,8 @@ export function hosting(interfaces=adapters,connector,store,getKeys,send){
   check(Number.isInteger(port)&&(port===0||port>=1024&&port<=65535),'Choose a port from 1024 to 65535')
   const lan=data.mode==='lan'
   check(!data.mode||lan||data.mode==='local','Invalid network mode')
+  check(!data.remember||!lan,'Only local websites may be restored automatically')
+  check(!overlaps(root,store.root)&&!overlaps(project.root,store.root),'Keep website/project folders outside PocketNode-data')
   const adapter=lan?interfaces().find(i=>i.ip===data.ip):null
   if(lan)check(adapter&&sameNetwork(adapter.ip,adapter.ip,adapter.mask),'Select an available network')
   const ip=lan?adapter.ip:'127.0.0.1'
@@ -143,7 +154,13 @@ export function hosting(interfaces=adapters,connector,store,getKeys,send){
     site.identity=identity(ip);site.fingerprint=site.identity.fingerprint;site.certExpires=Date.now()+86400000;site.tlsSource='temporary'
    }
   }
+  site.totalLimit=limiter({max:1800})
+  site.peerLimit=limiter({max:600})
+  site.authTotal=limiter({max:180})
+  site.authPeer=limiter({max:60})
+  site.securityEvent=security?.publicEvent
   site.access=auth.handle
+  site.backend=backend
   await auth.load(site)
   for(let attempt=0;;attempt++){
    try{await bind(site,port);break}catch(e){
@@ -153,15 +170,22 @@ export function hosting(interfaces=adapters,connector,store,getKeys,send){
   }
   if(closed){site.server?.close();return}
   sites.set(site.port,site)
+  auth.refreshSite(site)
+  if(data.remember||restored){
+   try{if(!restored)await startup.put(site);site.remember=true}catch(e){stop(site.port);throw e}
+  }
+  return site
  }
  async function bind(site,port){
   const listener=(req,res)=>serve(site,req,res)
   const server=site.secure?createSecureServer({key:site.identity.key,cert:site.identity.cert,minVersion:'TLSv1.2'},listener):createServer(listener)
+  server.requestTimeout=30000;server.headersTimeout=15000
   server.listen(port,site.ip)
   try{await once(server,'listening')}catch(e){throw Object.assign(Error('Port unavailable. Leave it blank for automatic selection or enable fallback.'),{status:409,code:e.code})}
   Object.assign(site,{server,port:server.address().port})
   if(closed){server.close();return}
   if(sites.has(site.port)&&sites.get(site.port)!==site){server.close();server.closeAllConnections();throw Object.assign(Error('Port already used. Try again.'),{status:409,code:'EADDRINUSE'})}
+  server.on('error',()=>{if(sites.get(site.port)===site&&site.server===server){publishing.remove(site);sites.delete(site.port);server.close();server.closeAllConnections();runtimeFailures.push({root:site.projectRoot,port:site.port,message:'Listener stopped unexpectedly. Start the site again.'});if(runtimeFailures.length>10)runtimeFailures.shift()}})
   site.url=(site.secure?'https://':'http://')+(site.host||site.ip)+':'+site.port+'/'
   if(site.lan)site.qr=matrix(site.url)
  }
@@ -182,26 +206,72 @@ export function hosting(interfaces=adapters,connector,store,getKeys,send){
   if(closed)return
   try{await bind(site,port)}catch(e){publishing.remove(site);sites.delete(port);throw e}
  }
+ async function reloadTLS(site){
+  check(site?.secure&&site.tlsSource==='import','Only imported certificates can be reloaded.')
+  const [certPath,keyPath]=site.tlsFiles
+  const imported=await importTLS({hostname:site.host,certPath,keyPath},site.ip,[...sites.values()].flatMap(s=>[s.root,s.projectRoot]))
+  check(sites.get(site.port)===site,'Site stopped',409)
+  site.server.setSecureContext({key:imported.key,cert:imported.cert,minVersion:'TLSv1.2'})
+  site.identity=imported;site.fingerprint=imported.fingerprint;site.certExpires=imported.expires;site.tlsFiles=imported.files
+ }
+ async function recover(){
+  try{
+   const saved=await startup.list()
+   for(const item of saved){
+    if(closed)break
+    try{await start({...item,mode:'local',remember:true,autoPort:false},true)}
+    catch(e){restoreFailures.push({root:item.root,port:item.port,message:e.status?e.message:'Could not restore website'})}
+   }
+  }catch{restoreFailures.push({root:null,port:null,message:'Could not read startup configuration.'})}
+  finally{restoring=false}
+ }
+ let recovery=Promise.resolve(),recoveryStarted=false
+ function beginRecovery(){if(!recoveryStarted&&!closed){recoveryStarted=true;recovery=recover()}return recovery}
  function state(){
   const networks=interfaces()
-  return {example,networks,build:builder.state(),building:Boolean(builder.active),sites:[...sites.values()].map(({root,projectRoot,framework,spa,port,requests,errors,logs,url,qr,lan,secure,tlsSource,fingerprint,certExpires,requestedPort,clients,ip})=>({
-   root,projectRoot,framework,spa,port,requests,errors,logs,url,qr,lan,secure,tlsSource,fingerprint,certExpires,requestedPort,available:!lan||networks.some(n=>n.ip===ip),
+  return {example,networks,restoring,restoreFailures,runtimeFailures,backend:backend?.()||null,build:builder.state(),building:Boolean(builder.active),sites:[...sites.values()].map(({root,projectRoot,framework,spa,port,requests,errors,logs,url,qr,lan,secure,tlsSource,fingerprint,certExpires,requestedPort,clients,ip,proxy,remember})=>({
+   root,projectRoot,framework,spa,port,requests,errors,logs,url,qr,lan,secure,tlsSource,fingerprint,certExpires,requestedPort,remember:Boolean(remember),proxy:proxy?{name:proxy.name,port:proxy.port,connected:backend?.()?.id===proxy.id}:null,available:!lan||networks.some(n=>n.ip===ip),
    recent:[...clients].reverse().filter(([,time])=>Date.now()-time<600000)
   }))}
  }
  async function route(req,res,action){
   try{
    if(action==='state'&&req.method==='GET')return json(res,state())
-   check(['start','stop','restart','inspect','build','cancel-build'].includes(action)&&req.method==='POST'&&req.headers.origin==='http://'+req.headers.host,'Invalid request',403)
+   check(['start','stop','restart','inspect','build','cancel-build','proxy-enable','proxy-disable','remember','forget-startup','reload-tls'].includes(action)&&req.method==='POST'&&req.headers.origin==='http://'+req.headers.host,'Invalid request',403)
    // Additional header for new browser-triggered inspection and execution routes.
-   if(['inspect','build','cancel-build','restart'].includes(action))check(req.headers['x-pocket-node']==='hosting','Invalid request',403)
+   if(['inspect','build','cancel-build','restart','proxy-enable','proxy-disable','remember','forget-startup','reload-tls'].includes(action))check(req.headers['x-pocket-node']==='hosting','Invalid request',403)
    const data=await body(req)
+   await recovery
    check(!busy&&!closed,'Please retry',409)
    busy=true
    try{
     if(action==='inspect')return json(res,await inspectProject(data.root))
     if(action==='start')await start(data)
-    else if(action==='stop')stop(data.port)
+    else if(action==='stop'){
+     const site=sites.get(data.port);check(site,'Site already stopped',404)
+     if(site.remember)await startup.remove(site.projectRoot)
+     stop(data.port)
+    }
+    else if(action==='remember'){
+     const site=sites.get(data.port);check(site&&!site.lan,'Only local websites may be restored automatically')
+     check(typeof data.enabled==='boolean','Choose restore setting')
+     if(data.enabled)await startup.put(site);else await startup.remove(site.projectRoot)
+     site.remember=data.enabled
+    }
+    else if(action==='forget-startup'){
+     check(restoreFailures.some(x=>x.root===data.root)&&typeof data.root==='string','Unknown saved site')
+     await startup.remove(data.root);restoreFailures=restoreFailures.filter(x=>x.root!==data.root)
+    }
+    else if(action==='proxy-enable'){
+     const site=sites.get(data.port),target=backend?.()
+     check(site&&!site.lan&&!site.publication,'Use an unpublished local website')
+     check(target&&data.confirm===true&&data.backendId===target.id,'Start the managed backend and confirm attachment')
+     site.proxy={...target}
+    }
+    else if(action==='proxy-disable'){
+     const site=sites.get(data.port);check(site,'Choose a running website');delete site.proxy
+    }
+    else if(action==='reload-tls')await reloadTLS(sites.get(data.port))
     else if(action==='restart')await restart(data.port)
     else if(action==='cancel-build')builder.cancel()
     else{
@@ -215,5 +285,5 @@ export function hosting(interfaces=adapters,connector,store,getKeys,send){
    json(res,state())
   }catch(e){fail(res,e)}
  }
- return {route,auth:auth.route,publish:publishing.route,count:()=>sites.size,close(){closed=true;builder.close();for(const port of sites.keys())stop(port)}}
+ return {route,beginRecovery,diagnostics:()=>({sites:sites.size,lan:[...sites.values()].filter(s=>s.lan).length,requests:[...sites.values()].reduce((n,s)=>n+s.requests,0),errors:[...sites.values()].reduce((n,s)=>n+s.errors,0),restoring,restoreFailures:restoreFailures.length,runtimeFailures:runtimeFailures.length}),auth:auth.route,refreshVault:auth.refreshVault,publish:publishing.route,isPublishing:()=>publishing.isActive(),count:()=>sites.size,close(){closed=true;builder.close();for(const port of sites.keys())stop(port)}}
 }

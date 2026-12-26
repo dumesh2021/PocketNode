@@ -7,7 +7,7 @@ using System.Threading;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using System.Reflection;
-[assembly:AssemblyVersion("0.17.0.0")]
+[assembly:AssemblyVersion(ReleaseInfo.AssemblyVersion)]
 [assembly:AssemblyProduct("Pocket Node")]
 [assembly:AssemblyTitle("Pocket Node")]
 
@@ -54,22 +54,7 @@ class Tray : ApplicationContext {
   icon.Visible=true;
   poll.Interval=250;poll.Tick+=(s,e)=>Tick();poll.Start();
  }
- static string FindNode(){
-  var dirs=new System.Collections.Generic.List<string>();
-  dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"nodejs"));
-  dirs.AddRange((Environment.GetEnvironmentVariable("PATH")??"").Split(';'));
-  foreach(string dir in dirs){
-   try{
-    string clean=dir.Trim().Trim('"');
-    if(!Path.IsPathRooted(clean))continue;
-    string file=Path.Combine(clean,"node.exe");
-    if(!File.Exists(file))continue;
-    var version=FileVersionInfo.GetVersionInfo(file);
-    if(version.FileMajorPart>24 || (version.FileMajorPart==24 && version.FileMinorPart>=18))return file;
-   }catch{}
-  }
-  return null;
- }
+ static string FindNode(){return Requirements.FindNode();}
  void Tick(){
   if(ending)return;
   if(node.HasExited || (url==null && ++ticks>100)){
@@ -78,6 +63,7 @@ class Tray : ApplicationContext {
    MessageBox.Show(error??"The monitor stopped. Check the Node.js installation and application files.","Pocket Node");
    Shutdown();return;
   }
+  if(url!=null&&poll.Interval!=1000)poll.Interval=1000;
   if(open.WaitOne(0))show=true;
   if(show && url!=null)Open();
  }
@@ -107,8 +93,9 @@ class Tray : ApplicationContext {
   if(window!=null&&!window.IsDisposed)window.ExitWindow();
   try{
    if(!node.HasExited){
-    node.StandardInput.WriteLine("shutdown");node.StandardInput.Close();
-    if(!node.WaitForExit(6500))node.Kill();
+    try{node.StandardInput.WriteLine("shutdown");}catch{}
+    try{node.StandardInput.Close();}catch{}
+    if(!node.WaitForExit(6500)){node.Kill();node.WaitForExit(2000);}
    }
   }catch{}finally{node.Dispose();ExitThread();}
  }
@@ -131,9 +118,16 @@ class Tray : ApplicationContext {
   }
   Application.EnableVisualStyles();
   bool first;
-  using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\PocketNode.Open.014",out first)){
+  using(var signal=new EventWaitHandle(false,EventResetMode.AutoReset,ReleaseInfo.SessionEvent,out first)){
    if(!first){signal.Set();return;}
-   try{Application.Run(new Tray(Array.IndexOf(args,"--background")>=0,signal));}
+   try{
+    using(var lease=MaintenanceLease.TryAcquire()){
+     if(lease==null)throw new IOException("Pocket Node maintenance is in progress.");
+     var missing=Requirements.Missing();
+     if(missing.Length>0)throw new IOException(String.Join("\n",missing));
+     Application.Run(new Tray(Array.IndexOf(args,"--background")>=0,signal));
+    }
+   }
    catch(Exception e){MessageBox.Show(e.Message,"Pocket Node");}
   }
  }

@@ -38,3 +38,6 @@ windows/sdk-*/
 .idea/
 .DS_Store
 Thumbs.db
+
+windows/payload.manifest
+PocketNode-Setup.exe.sha256

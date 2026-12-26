@@ -53,7 +53,7 @@ function show(){
 }
 function choose(){
  const s=site(),c=s.config,k=slot()
- $('secret').value=''
+ $('secret').value='';$('persist').checked=false
  for(const button of document.querySelectorAll('nav button'))button.dataset.on=button.dataset.tab===tab
  $('settings').hidden=tab==='template';$('designer').hidden=tab!=='template'
  if(tab==='template')return
@@ -62,7 +62,7 @@ function choose(){
  for(const p of groups[tab]){
   const b=document.createElement('button'),status=document.createElement('small')
   b.dataset.on=p===provider;b.textContent=labels[p]
-  if(active(p))status.textContent=p==='google'||c.ready.includes(tab==='identity'?p:tab)?'Enabled':'Key needed'
+  if(active(p))status.textContent=p==='google'||c.ready.includes(tab==='identity'?p:tab)?'Enabled':c.vaultSlots?.includes(tab==='identity'?p:tab)?'Vault locked':'Key needed'
   b.append(status);b.onclick=()=>{provider=p;choose()};$('choices').append(b)
  }
  const g=k==='google',email=k==='email',sms=k==='sms',apple=k==='apple'
@@ -71,7 +71,7 @@ function choose(){
  $('account').value=g?c?.client||'':row?.id||''
  $('from').value=row?.from||'';$('issuer').value=row?.issuer||''
  $('idLabel').hidden=email;$('issuerLabel').hidden=k!=='oidc'
- $('secretLabel').hidden=$('security').hidden=g;$('senderLabel').hidden=!email&&!sms
+ $('secretLabel').hidden=$('security').hidden=$('persistLabel').hidden=g;$('senderLabel').hidden=!email&&!sms
  $('idLabel').firstChild.textContent=g?'Web Client ID':apple?'Services ID':sms?provider==='twilio'?'Account SID':'API key':k==='facebook'?'App ID':'Client ID'
  $('senderLabel').firstChild.textContent=email?'Verified sender email':'Registered sender or number'
  $('secretLabel').firstChild.textContent=apple?'Apple client secret (signed JWT)':email?'API key or server token':sms?provider==='twilio'?'Auth token':'API secret':'Client secret'
@@ -90,7 +90,7 @@ async function update(action='state',remove=false){
   const data={id,slot:slot(),database:$('database').value,required:$('required').checked,confirm:action==='disable',remove}
   if(tab==='template')data.template=values()
   else if(provider==='google')data.client=$('account').value.trim()
-  else Object.assign(data,{provider,account:$('account').value.trim(),from:$('from').value.trim(),issuer:$('issuer').value.trim(),secret:$('secret').value.trim()})
+  else Object.assign(data,{provider,account:$('account').value.trim(),from:$('from').value.trim(),issuer:$('issuer').value.trim(),secret:$('secret').value.trim(),persist:$('persist').checked})
   const res=await fetch('./auth/'+action,action==='state'?{}:{method:'POST',headers:{'X-Pocket-Node':'auth'},body:JSON.stringify(data)})
   const result=await res.json()
   if(!res.ok)throw Error(result.error)
@@ -154,7 +154,7 @@ function wizardProvider(){
  $('wizAccountLabel').firstElementChild.textContent=g?'Google Web Client ID':key==='twilio'?'Account SID':'API key'
  $('wizSenderLabel').hidden=g
  $('wizSenderLabel').firstElementChild.textContent=email?'Verified sender email':'Registered sender or number'
- $('wizSecretLabel').hidden=g
+ $('wizSecretLabel').hidden=$('wizPersistLabel').hidden=g;$('wizPersist').checked=false
  $('wizSecretLabel').firstElementChild.textContent=key==='twilio'?'Auth token':'API key / secret'
  $('wizAccount').value=g?site().config?.client||'':''
  $('wizSender').value='';$('wizSecret').value=''
@@ -203,7 +203,7 @@ $('wizForm').onsubmit=e=>{e.preventDefault();wizardTask(async()=>{
  const [kind,key]=$('wizProvider').value.split(':')
  const data={id:s.id,database:wizardDb,required:s.config?.required===true,slot:kind==='identity'?key:kind}
  if(key==='google')data.client=$('wizAccount').value.trim()
- else Object.assign(data,{provider:key,account:$('wizAccount').value.trim(),from:$('wizSender').value.trim(),secret:$('wizSecret').value.trim()})
+ else Object.assign(data,{provider:key,account:$('wizAccount').value.trim(),from:$('wizSender').value.trim(),secret:$('wizSecret').value.trim(),persist:$('wizPersist').checked})
  await wizardRequest('auth/save',data)
  $('wizSecret').value=''
  await update()

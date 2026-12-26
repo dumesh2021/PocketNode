@@ -1,9 +1,9 @@
 import {configure,channelRequest} from './channels.mjs'
 import {randomBytes,createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
-import {join} from 'node:path'
 import {check,body,json,fail} from './files.mjs'
 import {verifyGoogle} from './google.mjs'
+import {privateDb} from './security-store.mjs'
 
 const random=()=>randomBytes(32).toString('base64url')
 const fingerprint=root=>createHash('sha256').update(root).digest('hex')
@@ -29,9 +29,25 @@ function expire(map,limit){
  for(const [k,v] of map)if(v.until<=Date.now())map.delete(k)
  if(map.size>=limit)map.delete(map.keys().next().value)
 }
-export function authentication(sites,store,getKeys,send){
+export function authentication(sites,store,getKeys,send,vault){
+ const vaultId=(root,slot)=>fingerprint(root)+':'+slot
+ function applyVault(site,locking=false){
+  const a=site.auth;if(!a)return
+  let changed=false
+  for(const [slot,ref] of Object.entries(a.vaultRefs||{})){
+   const next=locking?undefined:vault?.get(vaultId(site.root,slot),ref)
+   if(next){a.secrets[slot]=next;changed=true}
+   else if(Object.hasOwn(a.secrets,slot)){delete a.secrets[slot];changed=true}
+  }
+  if(locking&&changed){
+   // Replace the runtime so an in-flight provider callback cannot create a new session.
+   const {client,database,required,providers,template,vaultRefs,secrets,delivery}=a
+   site.auth=Object.assign(runtime({client,database,required,providers,template,vaultRefs}),{secrets:{...secrets},delivery})
+   a.sessions.clear();a.flows.clear();a.codes.clear();a.challenges.clear()
+  }
+ }
  function settings(root,value){
-  return withDb(join(store.root,'.pocket-auth.sqlite'),db=>{
+  return privateDb(store.root,'.pocket-auth.sqlite',db=>{
    db.exec('CREATE TABLE IF NOT EXISTS settings (site TEXT PRIMARY KEY, config TEXT NOT NULL)')
    const key=fingerprint(root)
    if(value===null)db.prepare('DELETE FROM settings WHERE site=?').run(key)
@@ -58,17 +74,29 @@ export function authentication(sites,store,getKeys,send){
     try{
      if(action==='save'){
       if(site.lan)check(['email','sms','template'].includes(d.slot),'LAN HTTPS supports email and SMS OTP only. Use local mode or a custom HTTPS domain for OAuth.',409)
-      const {config,secrets}=configure(site.auth,d)
+      const previous=site.auth
+      const {config,secrets}=configure(previous,d)
       check(typeof d.required==='boolean','Choose an access mode')
       if(site.lan)check(config.providers.email||config.providers.sms,'Set up an email or SMS provider for LAN sign-in.')
       check(!d.required||site.publication?.kind!=='quick','Stop the temporary public link before requiring sign-in')
       const file=await store.path(d.database)
-      check(sites.get(site.port)===site,'Site stopped')
+      check(sites.get(site.port)===site&&site.auth===previous,'Site or credential state changed. Retry.',409)
       remember(file,fingerprint(site.root))
+      config.vaultRefs={...site.auth?.vaultRefs}
+      const slot=d.slot||'google'
+      if(!['google','template'].includes(slot)){
+       delete config.vaultRefs[slot]
+       if(!d.remove&&d.persist===true){
+        const ref=randomBytes(16).toString('hex')
+        check(vault,'Credential vault unavailable',409)
+        vault.put(vaultId(site.root,slot),ref,secrets[slot]);config.vaultRefs[slot]=ref
+       }else vault?.remove(vaultId(site.root,slot))
+      }
       const next=settings(site.root,config)
       next.delivery=site.auth?.delivery||[]
       next.secrets=secrets
       site.auth=next
+      applyVault(site)
      }else if(action==='protect'){
       const a=site.auth
       check(a,'Configure and test a sign-in method first',409)
@@ -77,9 +105,12 @@ export function authentication(sites,store,getKeys,send){
       check(site.publication?.kind!=='quick','Stop the temporary public link before requiring sign-in',409)
       await store.path(a.database)
       check(sites.get(site.port)===site&&site.auth===a,'Site or settings changed. Refresh and retry.',409)
-      settings(site.root,{client:a.client,database:a.database,required:true,providers:a.providers,template:a.template})
+      settings(site.root,{client:a.client,database:a.database,required:true,providers:a.providers,template:a.template,vaultRefs:a.vaultRefs})
       a.required=true
-     }else if(action==='disable'&&d.confirm===true)site.auth=settings(site.root,null)
+     }else if(action==='disable'&&d.confirm===true){
+      for(const slot of Object.keys(site.auth?.vaultRefs||{}))vault?.remove(vaultId(site.root,slot))
+      site.auth=settings(site.root,null)
+     }
      else if(action==='revoke'&&site.auth)site.auth=Object.assign(settings(site.root),{secrets:site.auth.secrets,delivery:site.auth.delivery})
      else check(false,'Invalid action')
     }finally{busy=false}
@@ -97,7 +128,7 @@ export function authentication(sites,store,getKeys,send){
      fingerprint:site.secure?site.fingerprint:null,certExpires:site.secure?site.certExpires:null,tlsSource:site.tlsSource||null,
      reason:site.lan?(site.secure?(site.tlsSource==='import'?'Email/SMS OTP only. Verify the imported certificate is trusted by your client before signing in.':'Email/SMS OTP only. Verify the temporary certificate fingerprint before signing in. OAuth requires local mode or a registered HTTPS domain.'):'Authentication is disabled over LAN HTTP. Stop the site and start it with LAN HTTPS or This computer only.'):null,
      domain:site.publication?.kind==='custom'?'https://'+site.publication.host:null,
-     config:a?{providers:a.providers,template:a.template,ready:Object.keys(a.secrets),client:a.client,database:a.database,required:a.required,sessions:a.sessions.size,users}:null})
+     config:a?{providers:a.providers,template:a.template,ready:Object.keys(a.secrets),vaultSlots:Object.keys(a.vaultRefs||{}),client:a.client,database:a.database,required:a.required,sessions:a.sessions.size,users}:null})
    }
    json(res,{sites:result})
   }catch(e){fail(res,e)}
@@ -172,5 +203,5 @@ export function authentication(sites,store,getKeys,send){
   }catch(e){fail(res,e)}
   return true
  }
- return {load,route,handle}
+ return {load,route,handle,refreshSite:applyVault,refreshVault:locking=>{for(const site of sites.values())applyVault(site,locking)}}
 }

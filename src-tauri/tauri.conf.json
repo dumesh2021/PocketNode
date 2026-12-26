@@ -1,7 +1,7 @@
 {
   "productName": "Pocket Node",
   "identifier": "in.dumesh.pocketnode",
-  "version": "0.17.0",
+  "version": "0.23.0",
   "build": {
     "beforeDevCommand": "npm run dev -- --port 5173 --strictPort",
     "devUrl": "http://localhost:5173",

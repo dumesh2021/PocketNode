@@ -1,9 +1,11 @@
+import {isHidden} from './visibility.js'
 const $=id=>document.getElementById(id)
-let revision=0,busy=false,polling=false,building=false,project=null,checkedInput='',seenBuild=null
+let revision=0,busy=false,polling=false,building=false,project=null,checkedInput='',seenBuild=null,managedBackend=null
 const root=()=>$('root').value.trim().replace(/^"|"$/g,'')
 function mode(){
  const lan=$('mode').value==='lan'
  $('lan').hidden=!lan
+ $('remember').disabled=lan;if(lan)$('remember').checked=false
  $('tlsOptions').hidden=!lan||!$('tls').checked
  $('tlsHint').hidden=$('tlsSource').value!=='temporary'
  $('importFields').hidden=$('tlsSource').value!=='import'
@@ -65,12 +67,32 @@ function render(site,opened){
  const stats=element('div',undefined,'site-stats')
  stats.append(element('span',site.requests+' successful requests'),element('span',site.errors+' HTTP errors',site.errors?'bad':undefined))
  card.append(stats)
+ if(!site.lan){
+  const settings=element('div',undefined,'inset')
+  settings.append(element('h2','Local server settings'),element('p',site.remember?'Startup recovery enabled · same port':'Startup recovery off','hint'))
+  settings.append(button(site.remember?'Disable startup recovery':'Enable startup recovery',()=>update('remember',{port:site.port,enabled:!site.remember})))
+  const title=element('h2','API reverse proxy')
+  settings.append(title,element('p','Forward same-origin /api requests to the currently managed local Node backend. Not available for LAN or public sites. Backend cookies are not forwarded.','hint'))
+  if(site.proxy){
+   settings.append(element('p',site.proxy.name+' · Port '+site.proxy.port+' · '+(site.proxy.connected?'Attached':'Backend stopped or changed')))
+   settings.append(button('Detach API proxy',()=>update('proxy-disable',{port:site.port})))
+  }else if(managedBackend){
+   settings.append(button('Attach '+managedBackend.name,()=>{if(confirm('Allow this local website to send /api requests to '+managedBackend.name+'? Only attach a trusted project.'))update('proxy-enable',{port:site.port,backendId:managedBackend.id,confirm:true})}))
+  }else settings.append(element('p','Start a Node backend in Backend, then attach it here.','hint'))
+  card.append(settings)
+ }
+
  if(site.requestedPort&&site.requestedPort!==site.port)card.append(element('p','Requested port '+site.requestedPort+' unavailable; using '+site.port+' instead.','hint'))
  if(site.lan){
   const info=element('div',undefined,'site-info')
   const box=element('div')
   box.append(element('p',site.available?'Scan with a phone on the same Wi-Fi.':'Network unavailable. Stop the site and choose another adapter.'))
   if(site.secure){box.append(element('p',(site.tlsSource==='import'?'Imported PEM certificate (trust depends on client CA store)':'Temporary certificate')+' · SHA-256 fingerprint:'),element('code',site.fingerprint),element('p','Expires '+new Date(site.certExpires).toLocaleString()+'. Do not enter credentials if the certificate cannot be verified.'))}
+  if(site.secure){
+   const days=Math.ceil((site.certExpires-Date.now())/86400000)
+   if(days<=14)box.append(element('p',days<=0?'Certificate expired. Replace it.':'Certificate expires in '+days+' day(s).','bad'))
+   if(site.tlsSource==='import')box.append(button('Reload renewed PEM files',()=>update('reload-tls',{port:site.port})))
+  }
   box.append(element('small','Recent visitors · Last 10 minutes'))
   for(const [ip,time] of site.recent)box.append(element('div',ip+' · '+new Date(time).toLocaleTimeString(),'row'))
   if(!site.recent.length)box.append(element('p','No requests yet'))
@@ -97,6 +119,7 @@ async function api(action,data){
 }
 function renderState(result){
  building=result.building
+ managedBackend=result.backend
  const previous=$('network').value
  const networks=result.networks.map(n=>[n.name+' · '+n.ip,n.ip])
  if(networks.length!==1)networks.unshift([networks.length?'Select a network':'No private IPv4 adapter found',''])
@@ -107,6 +130,14 @@ function renderState(result){
  }
  $('example').onclick=()=>{$('root').value=result.example;$('port').value='';$('root').oninput();inspect()}
  const opened=new Set([...$('sites').querySelectorAll('details[open]')].map(d=>d.dataset.port))
+ $('restoreStatus').replaceChildren()
+ for(const failure of result.runtimeFailures||[])$('restoreStatus').append(element('p','Port '+failure.port+': '+failure.message))
+ if(result.restoring)$('restoreStatus').append(element('p','Restoring saved local websites…'))
+ for(const failure of result.restoreFailures||[]){
+  const row=element('article');row.append(element('p',(failure.root||'Startup recovery')+(failure.port?' · Port '+failure.port:'')+': '+failure.message))
+  if(failure.root)row.append(button('Forget startup setting',()=>update('forget-startup',{root:failure.root})))
+  $('restoreStatus').append(row)
+ }
  $('sites').replaceChildren()
  if(!result.sites.length)$('sites').append(element('div','No sites running','empty'))
  result.sites.forEach(site=>render(site,opened))
@@ -141,6 +172,8 @@ async function update(action='state',data,quiet=false){
   if(action==='start'){$('newSite').reset();$('inspection').hidden=true;project=null;checkedInput='';$('message').textContent='Website started. Open its address below.'}
   if(action==='restart')$('message').textContent='Website restarted on the same address.'
   if(action==='stop')$('message').textContent='Website stopped.'
+  if(action==='reload-tls')$('message').textContent='Certificate reloaded. Verify the new fingerprint on clients.'
+  if(action==='proxy-enable')$('message').textContent='Local API proxy attached.'
  }catch(e){$('message').textContent=e.message}
  finally{busy=false;mode()}
 }
@@ -148,7 +181,7 @@ $('newSite').onsubmit=async e=>{
  e.preventDefault()
  if(!project||checkedInput!==root())await inspect()
  if(!project||checkedInput!==root()||!$('output').value)return
- update('start',{root:root(),output:$('output').value,port:Number($('port').value),mode:$('mode').value,ip:$('network').value,tls:$('tls').checked,tlsSource:$('tlsSource').value,hostname:$('tlsHostname').value.trim(),certPath:$('certPath').value.trim(),keyPath:$('keyPath').value.trim(),autoPort:$('autoPort').checked,spa:$('spa').checked})
+ update('start',{root:root(),output:$('output').value,port:Number($('port').value),mode:$('mode').value,ip:$('network').value,tls:$('tls').checked,tlsSource:$('tlsSource').value,hostname:$('tlsHostname').value.trim(),certPath:$('certPath').value.trim(),keyPath:$('keyPath').value.trim(),autoPort:$('autoPort').checked,spa:$('spa').checked,remember:$('remember').checked})
 }
 if(window.chrome?.webview){
  $('browseFolder').hidden=false
@@ -165,4 +198,4 @@ $('build').onclick=()=>{if(project&&checkedInput===root()&&$('trusted').checked)
 $('cancelBuild').onclick=()=>update('cancel-build',{})
 $('refresh').onclick=()=>update()
 update()
-setInterval(()=>{if(!document.hidden)update('state',undefined,true)},3000)
+setInterval(()=>{if(!isHidden())update('state',undefined,true)},3000)
