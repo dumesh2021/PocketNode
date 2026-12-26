@@ -46,10 +46,13 @@ if($Force -or !$ready){
  Write-Host 'PocketNode.exe built successfully.'
 }
 if($Installer){
+ Add-Type -AssemblyName System.IO.Compression
  Add-Type -AssemblyName System.IO.Compression.FileSystem
- $opts=@('/nologo','/target:winexe','/platform:x64','/optimize+','/win32icon:windows\app.ico','/r:System.Windows.Forms.dll','/r:System.Drawing.dll')
- $common=@('windows\ReleaseInfo.cs','windows\InstallSupport.cs','/r:Microsoft.CSharp.dll','/resource:windows\package-files.txt,package-files.txt')
- & $csc @opts @common '/out:PocketNode-Uninstall.exe' 'windows\Uninstall.cs'
+ $opts=@('/nologo','/target:winexe','/platform:x64','/optimize+','/win32icon:windows\app.ico','/r:System.Windows.Forms.dll','/r:System.Drawing.dll','/r:Microsoft.CSharp.dll','/resource:windows\package-files.txt,package-files.txt')
+ $facade=Join-Path (Split-Path $csc -Parent) 'Facades\System.Runtime.dll'
+ if(Test-Path -LiteralPath $facade){$opts+=('/r:'+$facade)}
+ $common=@('windows\ReleaseInfo.cs','windows\InstallSupport.cs')
+ & $csc @opts '/out:PocketNode-Uninstall.exe' @common 'windows\Uninstall.cs'
  if($LASTEXITCODE -ne 0){throw 'Uninstaller compilation failed'}
  & node release-package.mjs --manifest windows/payload.manifest
  if($LASTEXITCODE -ne 0){throw 'Package validation failed'}
@@ -60,7 +63,7 @@ if($Installer){
   foreach($file in $files){[void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root $file),$file)}
   [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $PSScriptRoot 'payload.manifest'),'PocketNode.manifest')
  }finally{$zip.Dispose()}
- & $csc @opts @common '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' '/resource:windows\payload.zip,payload.zip' '/out:PocketNode-Setup.exe' 'windows\Setup.cs' 'windows\Requirements.cs'
+ & $csc @opts '/r:System.IO.Compression.dll' '/r:System.IO.Compression.FileSystem.dll' '/resource:windows\payload.zip,payload.zip' '/out:PocketNode-Setup.exe' @common 'windows\Setup.cs' 'windows\Requirements.cs'
  if($LASTEXITCODE -ne 0){throw 'Setup compilation failed'}
  $check=Start-Process -FilePath (Join-Path $root 'PocketNode-Setup.exe') -ArgumentList '--verify' -PassThru -Wait
  if($check.ExitCode -ne 0){throw 'Setup integrity verification failed'}
