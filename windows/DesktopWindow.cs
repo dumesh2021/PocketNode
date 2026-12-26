@@ -17,7 +17,7 @@ internal sealed class DesktopWindow : Form {
  public DesktopWindow(string privateUrl,Action<string> onFailure){
   dashboard=new Uri(privateUrl);
   failure=onFailure;
-  Text="Pocket Node 0.16.0";
+  Text="Pocket Node 0.17.0";
   Size=new Size(1160,790);
   MinimumSize=new Size(760,550);
   StartPosition=FormStartPosition.CenterScreen;
@@ -100,7 +100,7 @@ internal sealed class DesktopWindow : Form {
    };
    core.DownloadStarting+=(s,e)=>{
     // Only allow our authenticated cloud route to use the native Save As dialog.
-    if(!IsPage(e.DownloadOperation.Uri,"cloud/download")||!IsPage(core.Source,"cloud/")){e.Cancel=true;return;}
+    if((!IsPage(e.DownloadOperation.Uri,"cloud/download")&&!IsPage(e.DownloadOperation.Uri,"cloud/bundle"))||!IsPage(core.Source,"cloud/")){e.Cancel=true;return;}
     var deferral=e.GetDeferral();
     e.Handled=true;
     BeginInvoke(new Action(()=>{

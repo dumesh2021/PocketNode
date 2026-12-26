@@ -18,7 +18,7 @@ export async function sample(){
  return {...net,cpu,host:os.hostname(),os:os.type()+' '+os.release(),processor:os.cpus()[0]?.model,cores:os.cpus().length,total:os.totalmem(),used:os.totalmem()-os.freemem(),uptime:os.uptime(),volumes}
 }
 export function launch(port=0,interfaces,dataRoot,connector,getKeys,send){
- const store=databases(dataRoot),apps=backend(store),sites=hosting(interfaces,connector,store,getKeys,send),service=engine(), sharing=cloud(interfaces)
+ const store=databases(dataRoot),apps=backend(store),sites=hosting(interfaces,connector,store,getKeys,send),service=engine(), sharing=cloud(interfaces,store)
  const key=randomBytes(16).toString('hex')
  const server=createServer(async(req,res)=>{
  const base='/'+key+'/'

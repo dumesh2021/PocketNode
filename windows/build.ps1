@@ -6,7 +6,7 @@ $csc=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if(!(Test-Path -LiteralPath $csc)){throw '64-bit .NET Framework 4.7.2 or later is required.'}
 $version='1.0.2903.40'
 $libs=@('Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','WebView2Loader.dll')
-$ready=(Test-Path -LiteralPath 'PocketNode.exe') -and (Test-Path -LiteralPath 'windows\desktop-0.16.0.built')
+$ready=(Test-Path -LiteralPath 'PocketNode.exe') -and (Test-Path -LiteralPath 'windows\desktop-0.17.0.built')
 foreach($name in $libs){if(!(Test-Path -LiteralPath $name)){$ready=$false}}
 if($Force -or !$ready){
  $haveLibs=$true
@@ -42,13 +42,13 @@ if($Force -or !$ready){
  if(Test-Path -LiteralPath $facade){$opts+=('/r:'+$facade)}
  & $csc @opts '/r:Microsoft.Web.WebView2.Core.dll' '/r:Microsoft.Web.WebView2.WinForms.dll' '/out:PocketNode.exe' 'windows\Tray.cs' 'windows\DesktopWindow.cs'
  if($LASTEXITCODE -ne 0){throw 'Desktop launcher compilation failed. Check the output above.'}
- Set-Content -LiteralPath 'windows\desktop-0.16.0.built' -Value '0.16.0'
+ Set-Content -LiteralPath 'windows\desktop-0.17.0.built' -Value '0.17.0'
  Write-Host 'PocketNode.exe built successfully.'
 }
 if($Installer){
  Add-Type -AssemblyName System.IO.Compression.FileSystem
  $opts=@('/nologo','/target:winexe','/platform:x64','/optimize+','/win32icon:windows\app.ico','/r:System.Windows.Forms.dll','/r:System.Drawing.dll')
- $files=@('PocketNode.exe','desktop.mjs','channels.mjs','providers.mjs','mail.js','auth.css','auth.mjs','google.mjs','auth.html','auth.js','sdk.js','login.html','monitor.mjs','package.json','mark.svg','index.html','style.css','view.js','local.js','identity.mjs','engine.mjs','files.mjs','hosting-project.mjs','hosting-tls.mjs','dashboard-port.mjs','README.md','CHANGELOG.md')
+ $files=@('PocketNode.exe','desktop.mjs','channels.mjs','providers.mjs','mail.js','auth.css','auth.mjs','google.mjs','auth.html','auth.js','sdk.js','login.html','monitor.mjs','package.json','mark.svg','index.html','style.css','view.js','local.js','identity.mjs','engine.mjs','files.mjs','cloud-collections.mjs','cloud-bundle.mjs','hosting-project.mjs','hosting-tls.mjs','dashboard-port.mjs','README.md','CHANGELOG.md')
  $files+=$libs
  foreach($module in 'backend','hosting','database','cloud','publish'){
   foreach($suffix in 'mjs','js','html','css'){

@@ -92,3 +92,72 @@ test('recursive photo library preserves relative paths, order, bounds and origin
  assert.equal((await photoLibrary(root,{maxDepth:0})).partial,true)
  assert.equal((await photoLibrary(root,{cancelled:()=>true})).partial,true)
 })
+
+import {crc32} from 'node:zlib'
+test('persistent albums and favorites, video seeking, authenticated media ZIP and access restrictions',async t=>{
+ const base=await mkdtemp(join(tmpdir(),'pn-collections-')),root=join(base,'shared'),data=join(base,'data')
+ await mkdir(root);await mkdir(join(root,'nested'));await writeFile(join(root,'nested','pic.png'),png)
+ const video=Buffer.from('0123456789abcdef')
+ await writeFile(join(root,'clip.mp4'),video)
+ const servers=[]
+ t.after(async()=>{for(const s of servers){s.close();s.closeAllConnections()}await rm(base,{recursive:true,force:true})})
+ async function start(){
+  const srv=launch(0,()=>[{name:'test',ip:'127.0.0.1'}],data);servers.push(srv);await once(srv,'listening')
+  const origin='http://127.0.0.1:'+srv.address().port,cloud=origin+srv.localPath+'cloud/'
+  return {srv,cloud,admin:(route,body)=>fetch(cloud+route,body===undefined?{}:{method:'POST',headers:{origin},body:JSON.stringify(body)})}
+ }
+ const {cloud,admin}=await start()
+ assert.equal((await admin('select',{path:base})).status,400)
+ assert.equal((await admin('select',{path:root})).status,200)
+ const library=await (await admin('photos')).json()
+ assert.equal(library.photos.find(p=>p.path==='clip.mp4').video,true)
+ assert.equal((await admin('collections',{action:'create',name:'Family'})).status,200)
+ let meta=await (await admin('collections')).json(),id=meta.albums[0].id
+ await admin('collections',{action:'add',id,paths:['nested/pic.png','clip.mp4']})
+ await admin('collections',{action:'favorite',value:true,paths:['nested/pic.png']})
+ meta=await (await admin('collections')).json();assert.deepEqual(meta.favorites,['nested/pic.png']);assert.deepEqual(meta.albums[0].paths,['clip.mp4','nested/pic.png'])
+ assert.notEqual((await admin('collections',{action:'add',id,paths:['../data/secret.png']})).status,200)
+ let r=await fetch(cloud+'video?path=clip.mp4',{headers:{Range:'bytes=3-7'}})
+ assert.equal(r.status,206);assert.equal(r.headers.get('content-range'),'bytes 3-7/16');assert.deepEqual(Buffer.from(await r.arrayBuffer()),video.subarray(3,8))
+ r=await fetch(cloud+'video?path=clip.mp4',{headers:{Range:'bytes=-4'}});assert.equal(r.status,206);assert.deepEqual(Buffer.from(await r.arrayBuffer()),video.subarray(12))
+ assert.equal((await fetch(cloud+'video?path=clip.mp4',{headers:{Range:'bytes=100-'}})).status,416)
+ assert.equal((await admin('video?path=nested/pic.png')).status,415)
+ r=await admin('bundle?path=nested%2Fpic.png&path=clip.mp4')
+ assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/zip')
+ const zip=Buffer.from(await r.arrayBuffer());assert.equal(Number(r.headers.get('content-length')),zip.length)
+ const end=zip.length-22;assert.equal(zip.readUInt32LE(end),0x06054b50);assert.equal(zip.readUInt16LE(end+10),2)
+ let c=zip.readUInt32LE(end+16)
+ for(const [name,bytes] of [['nested/pic.png',png],['clip.mp4',video]]){
+  assert.equal(zip.readUInt32LE(c),0x02014b50);const n=zip.readUInt16LE(c+28),off=zip.readUInt32LE(c+42)
+  assert.equal(zip.subarray(c+46,c+46+n).toString(),name)
+  assert.equal(zip.readUInt32LE(c+16),crc32(bytes));assert.equal(zip.readUInt32LE(c+24),bytes.length)
+  assert.equal(zip.readUInt32LE(off),0x04034b50)
+  const start=off+30+zip.readUInt16LE(off+26);assert.deepEqual(zip.subarray(start,start+bytes.length),bytes);c+=46+n
+ }
+ assert.notEqual((await admin('bundle?path=../outside.jpg')).status,200)
+ assert.equal((await admin('bundle?path=clip.mp4&path=clip.mp4')).status,400)
+ assert.equal((await admin('start',{ip:'127.0.0.1',write:true})).status,200)
+ const {share}=await (await admin('state')).json()
+ let cookie=''
+ function phone(route,body){
+  return new Promise((resolve,reject)=>{
+   const req=https.request(share.url+'/'+route,{agent:false,rejectUnauthorized:false,method:body===undefined?'GET':'POST',headers:{origin:share.url,cookie,...(body===undefined?{}:{'content-length':Buffer.byteLength(body)})}},res=>{
+    if(res.socket.getPeerCertificate().fingerprint256!==share.fingerprint)return reject(Error('TLS mismatch'))
+    if(res.headers['set-cookie'])cookie=res.headers['set-cookie'][0].split(';')[0]
+    const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,body:Buffer.concat(chunks)}))
+   });req.on('error',reject);req.end(body)
+  })
+ }
+ assert.equal((await phone('collections')).status,401);assert.equal((await phone('bundle?path=clip.mp4')).status,401);assert.equal((await phone('video?path=clip.mp4')).status,401)
+ assert.equal((await phone('login',JSON.stringify({password:share.password}))).status,200)
+ assert.deepEqual(JSON.parse((await phone('collections')).body),meta)
+ assert.equal((await phone('collections',JSON.stringify({action:'create',name:'Unauthorized'}))).status,403)
+ assert.equal((await phone('bundle?path=clip.mp4')).status,200)
+ assert.equal((await phone('video?path=clip.mp4')).status,200)
+ await admin('stop',{})
+ const second=await start();await second.admin('select',{path:root})
+ assert.deepEqual(await (await second.admin('collections')).json(),meta)
+ await second.admin('collections',{action:'delete',id})
+ assert.equal((await (await second.admin('collections')).json()).albums.length,0)
+ assert.deepEqual(Buffer.from(await (await second.admin('download?path=nested%2Fpic.png')).arrayBuffer()),png)
+})

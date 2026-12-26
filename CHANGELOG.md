@@ -1,3 +1,11 @@
+# Pocket Node 0.17.0 — Cloud Collections
+
+- Persistent virtual albums and favourites stored locally per selected folder; originals remain in place. Local admin edits collections, authenticated LAN clients can browse them.
+- Media library includes supported videos with authenticated byte-range playback and seeking. Playback depends on client codec support.
+- Multi-media selection and streamed ZIP download, up to 25 files and 512 MiB, preserving relative names. No temporary ZIP is stored on disk.
+- Prevent personal cloud from selecting a folder overlapping PocketNode-data. Keep original monochrome design.
+- Tests cover persistent metadata, local/LAN access controls, video ranges, ZIP CRC/content and unsafe path rejection. Native Windows UI and actual codec playback still require device verification.
+
 # Pocket Node 0.16.0 — Drive & Photos
 
 - Independent Drive and Photos workspaces using the same selected storage folder. Original layered Pocket Node logo and monochrome branding retained.

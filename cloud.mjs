@@ -3,6 +3,9 @@ import {randomBytes} from 'node:crypto'
 import {networkInterfaces} from 'node:os'
 import {readFileSync} from 'node:fs'
 import {once} from 'node:events'
+import {resolve,relative,isAbsolute,sep} from 'node:path'
+import {collections} from './cloud-collections.mjs'
+import {bundle} from './cloud-bundle.mjs'
 import {identity,matrix} from './identity.mjs'
 import {check,json,body,folder,files,fail} from './files.mjs'
 
@@ -19,8 +22,8 @@ function asset(res,url,admin){
  res.end(readFileSync(new URL(file,import.meta.url),'utf8').replace('MODE',admin?'admin':'phone'))
  return true
 }
-export function cloud(interfaces=adapters){
- let root='',server,share=null,busy=false,scans=0
+export function cloud(interfaces=adapters,store){
+ let root='',server,share=null,busy=false,scans=0,bundles=0
  const sessions=new Map()
  function expire(){
   for(const [id,s] of sessions)if(Date.now()-s.last>1800000)sessions.delete(id)
@@ -29,7 +32,12 @@ export function cloud(interfaces=adapters){
   sessions.clear();share=null
   if(server){server.close();server.closeAllConnections();server=null}
  }
- async function routeFiles(req,res,url,writable){
+ async function routeFiles(req,res,url,writable,admin=false){
+  if(url.pathname==='/collections')return collections(req,res,url,root,store,admin)
+  if(['GET','HEAD'].includes(req.method)&&url.pathname==='/bundle'){
+   check(bundles<2,'Two archive downloads are already running',429);bundles++
+   try{return await bundle(req,res,url,root)}finally{bundles--}
+  }
   if(req.method!=='GET'||url.pathname!=='/photos')return files(req,res,url,root,writable)
   check(scans<2,'Photo library is scanning. Retry shortly.',429)
   scans++
@@ -95,13 +103,19 @@ export function cloud(interfaces=adapters){
     check(!busy,'Please retry',409);busy=true
     try{
      const data=await body(req)
-     if(url.pathname==='/select'){check(!server,'Stop sharing first');root=await folder(data.path)}
+     if(url.pathname==='/select'){
+      check(!server,'Stop sharing first');const chosen=await folder(data.path)
+      await store.directory()
+      const inside=(a,b)=>{const rel=relative(resolve(a),resolve(b));return rel===''||(rel!=='..'&&!rel.startsWith('..'+sep)&&!isAbsolute(rel))}
+      check(!inside(chosen,store.root)&&!inside(store.root,chosen),'Choose a folder outside PocketNode-data')
+      root=chosen
+     }
      if(url.pathname==='/start')await start(data.ip,data.write===true)
      if(url.pathname==='/stop')stop()
      return json(res,{})
     }finally{busy=false}
    }
-   await routeFiles(req,res,url,true)
+   await routeFiles(req,res,url,true,true)
   }catch(e){fail(res,e)}
  }
  return {admin,stop,active:()=>Boolean(share)}

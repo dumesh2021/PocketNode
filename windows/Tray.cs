@@ -7,7 +7,7 @@ using System.Threading;
 using System.Text.RegularExpressions;
 using Microsoft.Win32;
 using System.Reflection;
-[assembly:AssemblyVersion("0.16.0.0")]
+[assembly:AssemblyVersion("0.17.0.0")]
 [assembly:AssemblyProduct("Pocket Node")]
 [assembly:AssemblyTitle("Pocket Node")]
 

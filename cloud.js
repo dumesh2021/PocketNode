@@ -2,6 +2,7 @@ const $=id=>document.getElementById(id)
 const admin=document.body.dataset.mode==='admin'
 let path='',timer,items=[],mode='all',layout='grid',gallery=[],currentImage=0,requestId=0
 let photoItems=[],photoIndex=null,photoLimit=120,photoRequest=0,photoBusy=false,canWrite=false,driveLoaded=false
+let collection={favorites:[],albums:[]},selected=new Set()
 const note=t=>$('message').textContent=t
 function run(fn){return async()=>{note('');try{await fn()}catch(e){note(e.message)}}}
 async function api(route,data){
@@ -17,7 +18,7 @@ async function api(route,data){
 function login(){
  $('browser').hidden=true
  if($('preview').open)$('preview').close()
- requestId++;photoRequest++;photoBusy=false;photoIndex=null;photoItems=[];items=[];path='';driveLoaded=false
+ requestId++;photoRequest++;photoBusy=false;photoIndex=null;photoItems=[];items=[];path='';driveLoaded=false;collection={favorites:[],albums:[]};selected.clear()
  $('rows').replaceChildren();$('photo-rows').replaceChildren()
  $('connection').textContent='Sign in required'
  $('setup').innerHTML='<article><h2>Sign in</h2><p>Enter the password shown on your computer.</p><form><input type="password" required autocomplete="off" aria-label="Sharing password" id="password"><button class="primary">Sign in</button></form></article>'
@@ -43,13 +44,13 @@ async function init(){
    $('browse').onclick=()=>window.chrome.webview.postMessage('choose-cloud-folder')
   }
   $('folder').value=state.root
-  $('select').onclick=run(async()=>{await api('select',{path:$('folder').value.trim()});path='';items=[];driveLoaded=false;photoRequest++;photoIndex=null;photoItems=[];photoBusy=false;await init()})
+  $('select').onclick=run(async()=>{await api('select',{path:$('folder').value.trim()});path='';items=[];driveLoaded=false;photoRequest++;photoIndex=null;photoItems=[];photoBusy=false;collection={favorites:[],albums:[]};selected.clear();await init()})
   if(!state.root)return
   const box=document.createElement('article')
   $('settings').append(box)
   const s=state.share
   if(!s){
-   box.innerHTML='<h2>Wi-Fi sharing</h2><p>Use a trusted private network. Sharing stops after eight hours or when the terminal closes.</p><select id="network" aria-label="Network"></select><label><input type="checkbox" id="write"> Allow uploads and new folders</label><button id="start" class="primary">Start sharing</button>'
+   box.innerHTML='<h2>Wi-Fi sharing</h2><p>Use a trusted private network. Album names and favourites are visible to signed-in devices. Sharing stops after eight hours or when the terminal closes.</p><select id="network" aria-label="Network"></select><label><input type="checkbox" id="write"> Allow uploads and new folders</label><button id="start" class="primary">Start sharing</button>'
    for(const i of state.interfaces)$('network').add(new Option(i.name+' · '+i.ip,i.ip))
    if(!state.interfaces.length){$('start').disabled=true;box.append('No private IPv4 network detected')}
    $('start').onclick=run(async()=>{await api('start',{ip:$('network').value,write:$('write').checked});await init();$('settings').open=true})
@@ -112,9 +113,13 @@ function showPreview(){
  $('preview-name').textContent=item.name
  $('preview-meta').textContent=size(item.size)+' · '+date(item.modified)+' · '+(item.path.split('/').slice(0,-1).join('/')||'My Drive')
  linkDownload($('preview-download'),item)
- $('preview-error').hidden=true;$('full-image').hidden=false
- $('full-image').alt=item.name
- $('full-image').src=route('preview',item)
+ $('preview-error').hidden=true
+ const video=$('full-video'),img=$('full-image')
+ video.pause();video.removeAttribute('src');video.load()
+ img.removeAttribute('src');img.hidden=Boolean(item.video);video.hidden=!item.video
+ if(item.video){video.src=route('video',item);video.load()}else{img.alt=item.name;img.src=route('preview',item)}
+ $('preview-favorite').hidden=!admin
+ $('preview-favorite').textContent=collection.favorites.includes(item.path)?'★ Favourited':'☆ Favourite'
  $('previous').disabled=currentImage===0;$('next').disabled=currentImage===gallery.length-1
  $('preview-counter').textContent=(currentImage+1)+' / '+gallery.length
 }
@@ -129,7 +134,7 @@ function makeCover(item){
  else linkDownload(cover,item)
  const icon=element('span','file-icon',item.dir?'Folder':(item.name.includes('.')?item.name.split('.').pop().toUpperCase().slice(0,5):'FILE'))
  if(item.dir)icon.innerHTML='<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>'
- if(item.preview){
+ if(item.video){icon.textContent='▶ VIDEO';cover.append(icon)}else if(item.preview){
   const img=element('img');img.loading='lazy';img.decoding='async';img.alt=item.name;img.src=route('preview',item)
   img.onerror=()=>{img.remove();cover.append(icon)};cover.append(img)
  }else cover.append(icon)
@@ -165,7 +170,9 @@ function dayKey(n){const d=new Date(n);return monthKey(n)+'-'+String(d.getDate()
 function dayLabel(n){return new Date(n).toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'})}
 function visiblePhotos(){
  const q=$('photo-search').value.trim().toLowerCase(),month=$('photo-month').value,sort=$('photo-sort').value
- return photoItems.filter(x=>(!month||monthKey(x.modified)===month)&&x.path.toLowerCase().includes(q)).sort((a,b)=>(sort==='old'?a.modified-b.modified:b.modified-a.modified)||a.path.localeCompare(b.path))
+ const filter=$('collection-filter').value
+ const allowed=filter==='favorites'?new Set(collection.favorites):filter?new Set(collection.albums.find(a=>a.id===filter)?.paths||[]):null
+ return photoItems.filter(x=>(!allowed||allowed.has(x.path))&&(!month||monthKey(x.modified)===month)&&x.path.toLowerCase().includes(q)).sort((a,b)=>(sort==='old'?a.modified-b.modified:b.modified-a.modified)||a.path.localeCompare(b.path))
 }
 function updateMonths(){
  const select=$('photo-month'),old=select.value
@@ -173,17 +180,52 @@ function updateMonths(){
  for(const month of [...new Set(photoItems.map(x=>monthKey(x.modified)))].sort().reverse())select.add(new Option(monthLabel(month),month))
  if([...select.options].some(x=>x.value===old))select.value=old
 }
+function updateCollections(){
+ const filter=$('collection-filter'),old=filter.value
+ filter.replaceChildren(new Option('All media',''),new Option('Favourites','favorites'))
+ const target=$('album-target');target.replaceChildren(new Option('Choose album',''))
+ for(const a of collection.albums){filter.add(new Option(a.name,a.id));target.add(new Option(a.name,a.id))}
+ if([...filter.options].some(x=>x.value===old))filter.value=old
+ $('new-album').hidden=!admin
+ $('delete-album').hidden=!admin||!collection.albums.some(a=>a.id===filter.value)
+ $('album-target').hidden=$('add-album').hidden=$('favorite-selected').hidden=!admin
+}
+function updateSelection(){
+ const count=selected.size
+ $('selection-bar').hidden=!count
+ $('selection-count').textContent=count+' selected'
+ const url='bundle?'+[...selected].map(p=>'path='+enc(p)).join('&')
+ $('bundle').href=url
+ $('bundle').onclick=e=>{const total=photoItems.filter(x=>selected.has(x.path)).reduce((n,x)=>n+x.size,0);if(total>512*1024*1024||url.length>11500){e.preventDefault();note('Choose fewer files: ZIP limit is 512 MiB and 25 items.')}}
+ $('remove-album').hidden=!admin||!collection.albums.some(a=>a.id===$('collection-filter').value)
+}
+async function editCollection(data){
+ if(!admin)return
+ collection=await api('collections',data);selected.clear();updateCollections();renderPhotos()
+}
+$('collection-filter').onchange=()=>{selected.clear();photoLimit=120;updateCollections();renderPhotos()}
+$('new-album').onclick=run(async()=>{const name=prompt('Album name');if(name)await editCollection({action:'create',name})})
+$('delete-album').onclick=run(async()=>{const id=$('collection-filter').value;if(confirm('Delete this album? Your original files will remain.'))await editCollection({action:'delete',id})})
+$('clear-selection').onclick=()=>{selected.clear();renderPhotos()}
+$('favorite-selected').onclick=run(()=>editCollection({action:'favorite',value:true,paths:[...selected]}))
+$('add-album').onclick=run(()=>{const id=$('album-target').value;if(!id)throw Error('Choose an album first');return editCollection({action:'add',id,paths:[...selected]})})
+$('remove-album').onclick=run(()=>editCollection({action:'remove',id:$('collection-filter').value,paths:[...selected]}))
+$('preview-favorite').onclick=run(async()=>{const item=gallery[currentImage];if(!item)return;if(!photoIndex)collection=await api('collections');await editCollection({action:'favorite',value:!collection.favorites.includes(item.path),paths:[item.path]});$('preview-favorite').textContent=collection.favorites.includes(item.path)?'★ Favourited':'☆ Favourite'})
 function photoTile(item){
  const tile=element('div','photo-tile'),cover=makeCover(item),download=element('a','photo-download','↓')
  linkDownload(download,item);tile.append(cover,download)
+ const pick=element('input','photo-select');pick.type='checkbox';pick.checked=selected.has(item.path);pick.setAttribute('aria-label','Select '+item.name)
+ pick.onchange=()=>{if(pick.checked){if(selected.size>=25){pick.checked=false;return note('Select at most 25 items')}selected.add(item.path)}else selected.delete(item.path);tile.classList.toggle('chosen',pick.checked);updateSelection()}
+ tile.classList.toggle('chosen',pick.checked);tile.append(pick)
+ if(collection.favorites.includes(item.path))tile.append(element('span','favorite-mark','★'))
  const caption=element('span','photo-caption',item.name);caption.title=item.path;tile.append(caption)
  return tile
 }
 function renderPhotos(){
- const container=$('photo-rows');container.replaceChildren();$('photo-more').hidden=true
+ const container=$('photo-rows');container.replaceChildren();$('photo-more').hidden=true;updateSelection()
  if(!photoIndex){empty(container,photoBusy?'Scanning your library…':'Photo library','Photos are read directly from your folders.');return}
  const rows=visiblePhotos(),shown=rows.slice(0,photoLimit)
- $('photo-summary').textContent=rows.length+' photos · Shared folder and subfolders'
+ $('photo-summary').textContent=rows.length+' items · Photos and videos'
  $('photo-limit').hidden=!photoIndex.partial&&!photoIndex.skipped
  $('photo-limit').textContent=photoIndex.partial?'Partial library: scan limit reached. Some photos may not be shown. Use Drive to browse all files.':photoIndex.skipped?'Some unavailable or restricted entries were skipped.':''
  if(!shown.length){empty(container,'No photos found','Try a different month or search, or add images to your shared folder.');return}
@@ -206,9 +248,9 @@ async function loadPhotos(){
  if(!photoIndex)renderPhotos()
  $('photo-summary').textContent='Scanning photos in your shared folder…'
  try{
-  const data=await api('photos')
+  const [data,meta]=await Promise.all([api('photos'),api('collections')])
   if(id!==photoRequest)return
-  photoIndex=data;photoItems=data.photos;photoLimit=120;updateMonths()
+  photoIndex=data;photoItems=data.photos;photoLimit=120;collection=meta;selected.clear();updateCollections();updateMonths()
  }finally{
   if(id===photoRequest){photoBusy=false;$('photo-refresh').disabled=false;renderPhotos()}
  }
@@ -228,14 +270,15 @@ $('grid').onclick=()=>setLayout('grid');$('table').onclick=()=>setLayout('list')
 $('search').oninput=renderDrive;$('sort').onchange=renderDrive
 $('refresh').onclick=run(()=>list(path))
 $('photo-refresh').onclick=run(loadPhotos)
-for(const id of ['photo-search','photo-month','photo-sort'])$(id).addEventListener(id==='photo-search'?'input':'change',()=>{photoLimit=120;renderPhotos()})
+for(const id of ['photo-search','photo-month','photo-sort'])$(id).addEventListener(id==='photo-search'?'input':'change',()=>{selected.clear();photoLimit=120;renderPhotos()})
 $('photo-more').onclick=()=>{photoLimit+=120;renderPhotos()}
 $('open-parent').onclick=run(async()=>{const item=gallery[currentImage];if(!item)return;$('preview').close();path=item.path.split('/').slice(0,-1).join('/');driveLoaded=false;$('search').value='';await setMode('all')})
 $('close-preview').onclick=()=>$('preview').close()
 $('previous').onclick=()=>{if(currentImage>0){currentImage--;showPreview()}}
 $('next').onclick=()=>{if(currentImage<gallery.length-1){currentImage++;showPreview()}}
-$('full-image').onerror=()=>{$('full-image').hidden=true;$('preview-error').hidden=false}
-$('preview').addEventListener('close',()=>{$('full-image').removeAttribute('src')})
+$('full-image').onerror=()=>{if($('full-image').getAttribute('src')){$('full-image').hidden=true;$('preview-error').hidden=false}}
+$('full-video').onerror=()=>{if($('full-video').getAttribute('src')){$('full-video').hidden=true;$('preview-error').hidden=false}}
+$('preview').addEventListener('close',()=>{$('full-image').removeAttribute('src');$('full-video').pause();$('full-video').removeAttribute('src');$('full-video').load()})
 $('preview').addEventListener('keydown',e=>{if(e.key==='ArrowLeft')$('previous').click();if(e.key==='ArrowRight')$('next').click()})
 if(admin&&window.chrome?.webview)window.chrome.webview.addEventListener('message',e=>{if(typeof e.data==='string'&&e.data.startsWith('cloud-folder:')&&$('folder'))$('folder').value=e.data.slice(13)})
 $('create').onclick=run(async()=>{

@@ -14,10 +14,10 @@ export function fail(res,e){
  if(e.code==='EEXIST')return json(res,{error:'Name already exists'},409)
  json(res,{error:e.status?e.message:'Folder or file unavailable'},e.status||400)
 }
-export async function body(req){
+export async function body(req,limit=4096){
  let text=''
  req.setEncoding('utf8')
- for await(const chunk of req){text+=chunk;check(text.length<=4096)}
+ for await(const chunk of req){text+=chunk;check(text.length<=limit)}
  return JSON.parse(text)
 }
 export async function folder(path){
@@ -32,6 +32,9 @@ function valid(name){
 const imageTypes=new Map(Object.entries({".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png",".webp":"image/webp",".gif":"image/gif",".avif":"image/avif",".bmp":"image/bmp",".ico":"image/x-icon"}))
 const imageType=name=>imageTypes.get(extname(name).toLowerCase())
 const previewLimit=30*1024*1024
+const videoTypes=new Map(Object.entries({'.mp4':'video/mp4','.m4v':'video/mp4','.webm':'video/webm','.ogv':'video/ogg','.mov':'video/quicktime'}))
+export const videoType=name=>videoTypes.get(extname(name).toLowerCase())
+export const mediaFile=name=>Boolean(imageType(name)||videoType(name))
 const samePath=(a,b)=>process.platform==="win32"?a.toLowerCase()===b.toLowerCase():a===b
 export async function locate(root,path){
  check(root,'Select a folder first')
@@ -64,15 +67,15 @@ export async function photoLibrary(root,{maxEntries=20000,maxPhotos=3000,maxDept
     if(limited()){partial=true;break}
     visited++
     if(!valid(entry.name)||!(entry.isDirectory()||entry.isFile()))continue
-    if(entry.isFile()&&!imageType(entry.name))continue
+    if(entry.isFile()&&!mediaFile(entry.name))continue
     const child=current.path?current.path+'/'+entry.name:entry.name
     try{
      const {info:stat}=await locate(root,child)
      if(stat.isDirectory()){
       if(current.depth<maxDepth)queue.push({path:child,depth:current.depth+1})
       else partial=true
-     }else if(stat.isFile()&&imageType(entry.name)){
-      photos.push({name:entry.name,path:child,size:stat.size,modified:stat.mtimeMs,image:true,preview:stat.size<=previewLimit,dir:false})
+     }else if(stat.isFile()&&mediaFile(entry.name)){
+      photos.push({name:entry.name,path:child,size:stat.size,modified:stat.mtimeMs,image:Boolean(imageType(entry.name)),video:Boolean(videoType(entry.name)),preview:Boolean(videoType(entry.name))||stat.size<=previewLimit,dir:false})
      }
     }catch{skipped++}
    }
@@ -101,16 +104,17 @@ export async function files(req,res,url,root,writable){
     try{
      const child=path?path+'/'+x.name:x.name
      const {info:stat}=await locate(root,child)
-     return {name:x.name,dir:stat.isDirectory(),size:stat.isFile()?stat.size:0,modified:stat.mtimeMs,image:stat.isFile()&&Boolean(imageType(x.name)),preview:stat.isFile()&&Boolean(imageType(x.name))&&stat.size<=previewLimit}
+     return {name:x.name,dir:stat.isDirectory(),size:stat.isFile()?stat.size:0,modified:stat.mtimeMs,image:stat.isFile()&&Boolean(imageType(x.name)),video:stat.isFile()&&Boolean(videoType(x.name)),preview:stat.isFile()&&(Boolean(videoType(x.name))||Boolean(imageType(x.name))&&stat.size<=previewLimit)}
     }catch{return null}
    }))
    rows.push(...part.filter(Boolean))
   }
   return json(res,rows.sort((a,b)=>b.dir-a.dir||a.name.localeCompare(b.name)))
  }
- if(['GET','HEAD'].includes(req.method)&&['/download','/preview'].includes(url.pathname)){
+ if(['GET','HEAD'].includes(req.method)&&['/download','/preview','/video'].includes(url.pathname)){
   check(info.isFile(),'Choose a file',404)
-  const name=path.split('/').pop(),preview=url.pathname==='/preview'
+  const name=path.split('/').pop(),preview=url.pathname==='/preview',video=url.pathname==='/video'
+  if(video)check(videoType(name),'Unsupported video format; download the original',415)
   if(preview)check(imageType(name)&&info.size<=previewLimit,'Preview unavailable; download the original instead',415)
   let handle
   try{
@@ -120,9 +124,26 @@ export async function files(req,res,url,root,writable){
    if(preview)check(stat.size<=previewLimit,'Preview unavailable; download the original instead',415)
    const encoded=encodeURIComponent(name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase())
    const fallback=name.replace(/[^a-zA-Z0-9. _-]/g,'_')
-   res.writeHead(200,{'Content-Type':preview?imageType(name):'application/octet-stream','Content-Length':stat.size,'Content-Disposition':(preview?'inline':'attachment')+"; filename=\""+fallback+"\"; filename*=UTF-8''"+encoded,'X-Content-Type-Options':'nosniff'})
+   let start=0,end=stat.size-1,status=200
+   const headers={'Content-Type':video?videoType(name):preview?imageType(name):'application/octet-stream','Content-Disposition':(preview||video?'inline':'attachment')+"; filename=\""+fallback+"\"; filename*=UTF-8''"+encoded,'X-Content-Type-Options':'nosniff'}
+   if(video){
+    headers['Accept-Ranges']='bytes'
+    if(req.headers.range){
+     const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range)
+     if(match&&(match[1]||match[2])){
+      if(match[1]){start=Number(match[1]);if(match[2])end=Math.min(end,Number(match[2]))}
+      else{const suffix=Number(match[2]);start=Math.max(0,stat.size-suffix)}
+     }
+     if(!match||!(match[1]||match[2])||!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||start>end||start>=stat.size){
+      res.writeHead(416,{'Content-Range':'bytes */'+stat.size,'Accept-Ranges':'bytes'});return res.end()
+     }
+     status=206;headers['Content-Range']='bytes '+start+'-'+end+'/'+stat.size
+    }
+   }
+   headers['Content-Length']=Math.max(0,end-start+1)
+   res.writeHead(status,headers)
    if(req.method==='HEAD'||stat.size===0)return res.end()
-   await pipeline(handle.createReadStream({start:0,end:stat.size-1,autoClose:false}),res)
+   await pipeline(handle.createReadStream({start,end,autoClose:false}),res)
   }finally{if(handle)await handle.close().catch(()=>{})}
   return
  }
