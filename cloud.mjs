@@ -1,0 +1,109 @@
+import {createServer} from 'node:https'
+import {randomBytes} from 'node:crypto'
+import {networkInterfaces} from 'node:os'
+import {readFileSync} from 'node:fs'
+import {once} from 'node:events'
+import {identity,matrix} from './identity.mjs'
+import {check,json,body,folder,files,fail} from './files.mjs'
+
+export function adapters(){
+ let devices
+ try{devices=networkInterfaces()}catch{return []}
+ return Object.entries(devices).flatMap(([name,items])=>items.filter(i=>i.family==='IPv4'&&/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(i.address)).map(i=>({name,ip:i.address,mask:i.netmask})))
+}
+function asset(res,url,admin){
+ const type={'/':'text/html','/cloud.js':'text/javascript','/cloud.css':'text/css'}[url.pathname]
+ if(!type)return false
+ res.setHeader('Content-Type',type+'; charset=utf-8')
+ const file=url.pathname==='/'?'cloud.html':url.pathname.slice(1)
+ res.end(readFileSync(new URL(file,import.meta.url),'utf8').replace('MODE',admin?'admin':'phone'))
+ return true
+}
+export function cloud(interfaces=adapters){
+ let root='',server,share=null,busy=false,scans=0
+ const sessions=new Map()
+ function expire(){
+  for(const [id,s] of sessions)if(Date.now()-s.last>1800000)sessions.delete(id)
+ }
+ function stop(){
+  sessions.clear();share=null
+  if(server){server.close();server.closeAllConnections();server=null}
+ }
+ async function routeFiles(req,res,url,writable){
+  if(req.method!=='GET'||url.pathname!=='/photos')return files(req,res,url,root,writable)
+  check(scans<2,'Photo library is scanning. Retry shortly.',429)
+  scans++
+  try{await files(req,res,url,root,writable)}finally{scans--}
+ }
+ async function start(ip,write){
+  check(root&&!server&&interfaces().some(i=>i.ip===ip),'Choose a private network and folder')
+  const {cert,key,fingerprint}=identity(ip)
+  const password=randomBytes(9).toString('base64url')
+  let attempts=[]
+  const listener=createServer({cert,key},async(req,res)=>{
+   try{
+    const origin=share?.url
+    check(server===listener&&origin==='https://'+req.headers.host,'Unavailable',403)
+    const url=prepare(req,res,origin)
+    if(req.method==='GET'&&asset(res,url,false))return
+    expire()
+    if(url.pathname==='/login'&&req.method==='POST'){
+     attempts=attempts.filter(t=>Date.now()-t<60000)
+     check(attempts.length<10,'Retry in a minute',429)
+     attempts.push(Date.now())
+     check((await body(req)).password===password,'Incorrect password',401)
+     check(server===listener&&sessions.size<20,'Unavailable',403)
+     const id=randomBytes(24).toString('hex')
+     sessions.set(id,{ip:req.socket.remoteAddress,last:Date.now()})
+     res.setHeader('Set-Cookie','__Host-node'+listener.address().port+'='+id+'; Path=/; HttpOnly; Secure; SameSite=Strict')
+     return json(res,{write})
+    }
+    const id=req.headers.cookie?.split('; ').find(x=>x.startsWith('__Host-node'+listener.address().port+'='))?.split('=')[1]
+    const s=sessions.get(id)
+    check(s&&s.ip===req.socket.remoteAddress,'Sign in',401)
+    s.last=Date.now()
+    if(url.pathname==='/state')return json(res,{write})
+    if(url.pathname==='/logout'&&req.method==='POST'){sessions.delete(id);return json(res,{})}
+    await routeFiles(req,res,url,write)
+   }catch(e){fail(res,e)}
+  })
+  listener.listen(0,ip)
+  try{await once(listener,'listening')}catch{throw Object.assign(Error('Could not bind this network'),{status:409})}
+  server=listener
+  const url='https://'+ip+':'+listener.address().port
+  share={url,password,fingerprint,write,qr:matrix(url)}
+  setTimeout(()=>{if(server===listener)stop()},8*3600000).unref()
+ }
+ function prepare(req,res,origin){
+  res.setHeader('Cache-Control','no-store')
+  res.setHeader('X-Content-Type-Options','nosniff')
+  res.setHeader('Referrer-Policy','no-referrer')
+  res.setHeader('Content-Security-Policy',"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+  check(['GET','HEAD'].includes(req.method)||req.method==='POST'&&req.headers.origin===origin,'Invalid origin',403)
+  return new URL(req.url,origin)
+ }
+ async function admin(req,res,path){
+  try{
+   req.url='/'+path
+   const url=prepare(req,res,'http://'+req.headers.host)
+   if(req.method==='GET'&&asset(res,url,true))return
+   if(url.pathname==='/state'){
+    expire()
+    return json(res,{root,share,interfaces:interfaces(),devices:[...sessions.values()]})
+   }
+   if(req.method==='POST'&&['/select','/start','/stop'].includes(url.pathname)){
+    check(!busy,'Please retry',409);busy=true
+    try{
+     const data=await body(req)
+     if(url.pathname==='/select'){check(!server,'Stop sharing first');root=await folder(data.path)}
+     if(url.pathname==='/start')await start(data.ip,data.write===true)
+     if(url.pathname==='/stop')stop()
+     return json(res,{})
+    }finally{busy=false}
+   }
+   await routeFiles(req,res,url,true)
+  }catch(e){fail(res,e)}
+ }
+ return {admin,stop,active:()=>Boolean(share)}
+}
+

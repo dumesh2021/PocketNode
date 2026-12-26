@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Databases | Pocket Node</title><link rel="stylesheet" href="cloud.css"><link rel="stylesheet" href="backend.css"><link rel="stylesheet" href="database.css"><script type="module" src="database.js"></script></head>
+<body><header>Pocket Node<a href="./">Overview</a></header><main>
+<h1>Databases</h1><p>SQLite on this computer</p><p id="message" role="alert"></p>
+<article><h2>Database</h2><label>Current database <select id="db"></select></label>
+<form id="newDb"><input id="name" aria-label="Database name" placeholder="Database name" required maxlength="40"><button>Create database</button></form></article>
+<div id="workspace" hidden>
+<article><h2>Tables</h2><label>Current table <select id="table"></select></label>
+<details id="builder"><summary>Create a table</summary><form id="schema"><input id="tableName" aria-label="Table name" placeholder="Table name" maxlength="40" required><p>Each record gets an automatic integer id.</p>
+<div id="columns"></div><button type="button" id="add">Add column</button><button class="primary">Create table</button></form></details></article>
+<section id="records" hidden><div class="bar"><h2>Records</h2><button id="refresh">Refresh</button><button id="new" class="primary">Add record</button></div>
+<form id="editor" hidden><article><h2 id="title"></h2><div id="inputs"></div><button class="primary">Save record</button><button type="button" id="cancel">Cancel</button></article></form>
+<div class="scroll" id="grid"></div><button id="prev">Previous</button><button id="next">Next</button><small id="page"></small></section>
+<article><h2>SQL query</h2><p>Read-only SELECT on one table. Shows up to 100 rows.</p><textarea id="sql" aria-label="SQL query" spellcheck="false">SELECT 1</textarea><button id="run">Run query</button><div class="scroll" id="results"></div></article>
+<p>To connect an app, choose this database in <a href="./backend.html">Backend</a> before starting it.</p></div></main></body></html>

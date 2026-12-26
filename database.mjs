@@ -1,0 +1,120 @@
+import {mkdir,readdir,lstat,open,realpath} from 'node:fs/promises'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {body,check,json,fail} from './files.mjs'
+
+const valid=s=>typeof s==='string'&&/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(s)&&!/^sqlite_/i.test(s)
+const types=['TEXT','INTEGER','REAL']
+function quote(s){
+ check(valid(s),'Names must begin with a letter and use letters, digits or underscores (40 characters max)')
+ return '"'+s+'"'
+}
+function tables(db){
+ return db.prepare("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").all().map(r=>r.name).filter(valid)
+}
+function select(db,sql){
+ check(typeof sql==='string'&&sql.length<=1500,'Enter a short SELECT query')
+ sql=sql.trim().replace(/;$/,'').trim()
+ check(/^select\s/i.test(sql)&&!/[;\0]|--|\/\*|\b(join|union|intersect|except|recursive|cross|with)\b/i.test(sql)&&
+  (sql.match(/\bselect\b/gi)||[]).length===1&&!/\bfrom\b[^]*?,/i.test(sql.split(/\b(?:where|order|group|limit)\b/i)[0]),'Use a single SELECT on one table')
+ db.exec('PRAGMA query_only=ON')
+ check(typeof db.setAuthorizer==='function','Update Node.js to 24.18 or later to use SQL')
+ const {SQLITE_OK,SQLITE_DENY,SQLITE_READ,SQLITE_SELECT,SQLITE_FUNCTION}=process.getBuiltinModule('node:sqlite').constants
+ const allowed=new Set(['count','min','max','avg','sum','length','lower','upper','like','round','coalesce'])
+ db.setAuthorizer((op,a,b)=>op===SQLITE_SELECT||op===SQLITE_READ&&valid(a)||op===SQLITE_FUNCTION&&allowed.has(b)?SQLITE_OK:SQLITE_DENY)
+ const stmt=db.prepare(sql)
+ stmt.setReadBigInts(true)
+ stmt.setReturnArrays(true)
+ const rows=[]
+ for(const row of stmt.iterate()){
+  rows.push(row.map(x=>typeof x==='bigint'?String(x):x instanceof Uint8Array?'[Binary]':x))
+  if(rows.length===101)break
+ }
+ return {columns:stmt.columns().map(c=>c.name),rows:rows.slice(0,100),more:rows.length>100}
+}
+
+function execute(db,action,d){
+ db.exec('PRAGMA trusted_schema=OFF')
+ if(action==='tables')return {tables:tables(db)}
+ if(action==='query')return select(db,d.sql)
+ const table=quote(d.table)
+ if(action==='createTable'){
+  check(!['pn_google_users','pn_identities'].includes(d.table.toLowerCase()),'Reserved for authentication')
+  check(Array.isArray(d.columns)&&d.columns.length>0&&d.columns.length<=20,'Add 1 to 20 columns')
+  const fields=d.columns.map(({name,type})=>{
+   check(types.includes(type)&&!/^id$/i.test(name),'id is automatic. Choose TEXT, INTEGER or REAL.')
+   return quote(name)+' '+type+' NOT NULL'
+  })
+  db.exec('CREATE TABLE '+table+' (id INTEGER PRIMARY KEY AUTOINCREMENT,'+fields.join(',')+') STRICT')
+  return {tables:tables(db)}
+ }
+ check(tables(db).includes(d.table),'Table not found',404)
+ const [id,...fields]=db.prepare('PRAGMA table_info('+table+')').all()
+ check(id?.name==='id'&&id.pk===1&&id.type==='INTEGER'&&fields.length&&fields.every(c=>valid(c.name)&&types.includes(c.type)),'Use SELECT for custom schemas')
+ if(action==='rows'){
+  const offset=d.offset??0
+  check(Number.isSafeInteger(offset)&&offset>=0)
+  const rows=db.prepare('SELECT * FROM '+table+' ORDER BY id DESC LIMIT 26 OFFSET ?').all(offset)
+  return {fields,rows:rows.slice(0,25),more:rows.length>25}
+ }
+ check(['insert','update','delete'].includes(action),'Unknown action')
+ if(action!=='insert')check(Number.isSafeInteger(d.id)&&d.id>0,'Choose a record')
+ if(action==='delete'){
+  check(d.confirm===true,'Confirm deletion')
+  check(db.prepare('DELETE FROM '+table+' WHERE id=?').run(d.id).changes===1,'Record not found',404)
+  return {ok:true}
+ }
+ const values=fields.map(({name,type})=>{
+  const v=d.values?.[name]
+  check(typeof v==='string','Missing '+name)
+  if(type==='TEXT')return v
+  check(v.trim()!==''&&Number.isFinite(Number(v))&&(type!=='INTEGER'||Number.isSafeInteger(Number(v))),'Invalid number for '+name)
+  return Number(v)
+ })
+ const names=fields.map(f=>quote(f.name))
+ if(action==='insert'){
+  const stmt=db.prepare('INSERT INTO '+table+' ('+names.join(',')+') VALUES ('+names.map(()=>'?').join(',')+')')
+  return {id:stmt.run(...values).lastInsertRowid}
+ }
+ check(db.prepare('UPDATE '+table+' SET '+names.map(n=>n+'=?').join(',')+' WHERE id=?').run(...values,d.id).changes===1,'Record not found',404)
+ return {ok:true}
+}
+
+export function databases(root=fileURLToPath(new URL('../PocketNode-data',import.meta.url)).replace(/[\\/]$/,'')){
+ async function directory(){
+  await mkdir(root,{recursive:true})
+  check(!(await lstat(root)).isSymbolicLink()&&await realpath(root)===root,'Invalid data folder')
+ }
+ async function path(name,create=false){
+  quote(name)
+  check(!/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name),'Reserved database name')
+  await directory()
+  const file=join(root,name+'.sqlite')
+  if(create){const handle=await open(file,'wx',0o600);await handle.close()}
+  const info=await lstat(file)
+  check(info.isFile()&&info.nlink===1&&!info.isSymbolicLink()&&await realpath(file)===file,'Invalid database')
+  return file
+ }
+ async function route(req,res,action){
+  try{
+   if(action==='list'&&req.method==='GET'){
+    await directory()
+    const names=(await readdir(root,{withFileTypes:true})).filter(f=>f.isFile()&&f.name.endsWith('.sqlite')).map(f=>f.name.slice(0,-7)).filter(valid).sort()
+    return json(res,{names})
+   }
+   check(req.method==='POST'&&req.headers.origin==='http://'+req.headers.host&&req.headers['x-pocket-node']==='database','Invalid request',403)
+   const d=await body(req)
+   const {DatabaseSync}=await import('node:sqlite')
+   const file=await path(d.name,action==='create')
+   const db=new DatabaseSync(file,{readOnly:action==='query',timeout:300})
+   try{
+    if(action==='create'){db.exec('PRAGMA user_version=1');return json(res,{ok:true})}
+    json(res,execute(db,action,d))
+   }finally{db.close()}
+  }catch(e){
+   if(e.code==='ERR_SQLITE_ERROR')return json(res,{error:e.message},400)
+   fail(res,e)
+  }
+ }
+ return {route,path,root,directory}
+}

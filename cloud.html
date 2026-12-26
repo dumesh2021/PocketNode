@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Personal cloud | Pocket Node</title><link rel="stylesheet" href="cloud.css"></head>
+<body data-mode="MODE">
+<header class="top"><a class="brand" href="./"><span class="brand-mark" aria-hidden="true"><svg width="30" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M16 2 29 9 16 16 3 9Z M3 16l13 7 13-7M3 23l13 7 13-7"/></svg></span><span>Pocket Node <small>Cloud</small></span></a><div class="top-actions"><span id="connection" class="connection">Local storage</span><a id="back" href="../" hidden>Overview ↗</a></div></header>
+<div class="shell">
+<aside class="sidebar"><p class="nav-heading">WORKSPACE</p><nav aria-label="Cloud workspaces">
+<button class="nav-item active" id="all" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span>Drive</span></button>
+<button class="nav-item" id="photos" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-4 3 3 5-6 5 5"/></svg><span>Photos</span></button>
+</nav><div class="side-bottom"><div class="storage-label">Local library</div><p id="root-label">Select a folder to get started.</p><p class="privacy">One folder, two ways to browse.</p></div></aside>
+<main>
+<div id="setup"></div><p role="status" aria-live="polite" id="message"></p>
+<div id="browser" hidden>
+<section id="drive-workspace" aria-label="Drive">
+<div class="page-heading"><div><h1>Drive</h1><p id="summary">Files and folders</p></div><div id="tools"><button id="create">+ New folder</button><button id="send" class="primary">↑ Upload files</button><input type="file" id="pick" multiple hidden></div></div>
+<div class="bar"><nav id="location" aria-label="Folder path"></nav><div class="bar-right"><input id="search" type="search" placeholder="Search this folder" aria-label="Search this folder"><select id="sort" aria-label="Sort files"><option value="name">Name</option><option value="new">Newest</option><option value="size">Size</option></select><button id="grid" class="selected" aria-label="Grid view" aria-pressed="true">▦</button><button id="table" aria-label="List view" aria-pressed="false">☰</button><button id="refresh" aria-label="Refresh folder" title="Refresh folder">↻</button></div></div>
+<div id="rows"></div>
+</section>
+<section id="photos-workspace" aria-label="Photos" hidden>
+<div class="page-heading"><div><h1>Photos</h1><p id="photo-summary">All supported images in your shared folder and subfolders.</p></div><button id="photo-refresh" title="Rescan photo library">↻ Refresh library</button></div>
+<div class="photo-toolbar"><label class="searchbox"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input id="photo-search" type="search" placeholder="Search photos" aria-label="Search all photos"></label><select id="photo-month" aria-label="Filter by month"><option value="">All months</option></select><select id="photo-sort" aria-label="Sort photos"><option value="new">Newest first</option><option value="old">Oldest first</option></select></div>
+<p class="timeline-note">Grouped by file modified date</p><p id="photo-limit" role="status" hidden></p>
+<div id="photo-rows"></div><button id="photo-more" hidden>Show more photos</button>
+</section></div>
+</main></div>
+<dialog id="preview"><div class="viewer-head"><div><strong id="preview-name"></strong><small id="preview-meta"></small></div><button id="open-parent">Open in Drive</button><a id="preview-download" class="button primary">↓ Download</a><button id="close-preview" aria-label="Close preview">✕</button></div><div class="viewer-body"><button id="previous" aria-label="Previous image">‹</button><div class="image-stage"><img id="full-image" alt=""><p id="preview-error" hidden>Preview unavailable. Download the original to open it.</p></div><button id="next" aria-label="Next image">›</button></div><div id="preview-counter"></div></dialog>
+<script type="module" src="cloud.js"></script></body></html>

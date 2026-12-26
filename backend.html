@@ -1,0 +1,22 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backend | Pocket Node</title><link rel="stylesheet" href="cloud.css"><link rel="stylesheet" href="backend.css"><script type="module" src="backend.js"></script></head>
+<body><header>Pocket Node<a href="./">Overview</a></header><main><h1>Node.js backend</h1>
+<p>Run one trusted application. It can access your files and environment. Use a project separate from shared uploads.</p>
+<p id="message" role="alert"></p>
+<article><h2>Application</h2>
+<label>Project folder<br><input id="root" placeholder="E:\Projects\my-api" autocomplete="off"></label>
+<button id="inspect">Read package.json</button><button id="example">Use example API</button>
+<p id="info"></p>
+<label>Entry file<br><input id="entry" placeholder="server.js"></label>
+<label>Port<br><input id="port" type="number" placeholder="Automatic" min="1024" max="65535"></label>
+<p>Use process.env.PORT and process.env.HOST in your code. HOST defaults to 127.0.0.1. Your app controls its actual network binding.</p>
+<label>SQLite database (optional)<br><select id="database"><option value="">None</option></select></label><small>Available as process.env.POCKET_NODE_DB. Link only trusted code.</small><label>Environment variables<textarea id="env" autocomplete="off" spellcheck="false" placeholder="GREETING=Hello"></textarea></label>
+<small>One KEY=value per line. Avoid secrets in logs.</small>
+<label><input id="worker" type="checkbox"> Worker mode</label>
+<p>Workers share Pocket Node's process and working folder. Use file paths relative to the script.</p>
+<label><input id="auto" type="checkbox"> Restart on crash up to three times</label>
+<label><input id="trust" type="checkbox"> I trust this application and its dependencies</label>
+<button id="start" class="primary">Start backend</button><button id="install">Install dependencies</button>
+<p>Install runs npm install with lifecycle scripts disabled. It may update node_modules and the lockfile.</p></article>
+<article><div class="bar"><h2 id="status">Runtime</h2><button id="restart" disabled>Restart</button><button id="stop" disabled>Stop</button></div>
+<p id="summary"></p><a id="url" target="_blank" rel="noopener noreferrer"></a>
+<h3>Live logs</h3><pre id="logs"></pre></article></main></body></html>

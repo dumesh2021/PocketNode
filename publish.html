@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Public hosting | Pocket Node</title><link rel="stylesheet" href="cloud.css"><script type="module" src="publish.js"></script></head>
+<body><header>Pocket Node<a href="./">Overview</a></header><main><h1>Public hosting</h1>
+<p>Share one static website over HTTPS through Cloudflare. Keep this computer and Pocket Node running.</p>
+<p role="alert" id="message"></p>
+<article><div class="bar"><h2>Cloudflare connector</h2><button id="refresh">Refresh</button></div><p id="status"></p>
+<details id="install"><summary>Install cloudflared</summary><p>Use the <a href="https://developers.cloudflare.com/tunnel/downloads/" target="_blank" rel="noreferrer">official Windows download</a>. Install cloudflared.exe on PATH, then open a new terminal and restart Pocket Node.</p></details></article>
+<article id="setup"><h2>Publish a website</h2>
+<p>First start a site in <a href="./hosting.html">Web hosting</a> using This computer only.</p>
+<form id="form"><label>Local site<br><select id="site" required></select></label>
+<label>Address<br><select id="mode"><option value="quick">Temporary HTTPS link</option><option value="custom">Custom domain</option></select></label>
+<p id="quick">For temporary previews. The link changes each time you publish.</p>
+<div id="custom" hidden><p>Use a domain managed by Cloudflare and a dedicated locally managed tunnel. For first-time setup run these commands in PowerShell.</p>
+<code>cloudflared tunnel login</code><br><code>cloudflared tunnel create pocket-node</code>
+<p>Keep the generated credentials in your user .cloudflared folder. Enter only the tunnel UUID below.</p>
+<label>Hostname<br><input id="domain" placeholder="app.example.com" autocomplete="off"></label>
+<label>Tunnel UUID<br><input id="uuid" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" autocomplete="off"></label>
+<p id="dns"></p><a href="https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/create-local-tunnel/" target="_blank" rel="noreferrer">Cloudflare setup guide</a></div>
+<label><input id="consent" type="checkbox" required> I have reviewed this folder. Anyone on the internet can access its website files without a password.</label>
+<button class="primary" id="start" disabled>Publish site</button></form></article>
+<article id="running" hidden><div class="bar"><h2>Public address</h2><button id="stop">Stop publishing</button></div>
+<p id="folder"></p><a target="_blank" rel="noreferrer" id="link"></a>
+<p id="result"></p><button id="verify">Verify HTTPS</button><button id="copy">Copy URL</button>
+<p>Stopping disconnects the connector. Custom DNS records remain in your Cloudflare account.</p></article>
+</main></body></html>

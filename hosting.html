@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Web hosting | Pocket Node</title>
+<link rel="stylesheet" href="./cloud.css"><link rel="stylesheet" href="./hosting.css">
+<script type="module" src="./hosting.js"></script>
+</head>
+<body>
+<header>Pocket Node · v0.16.0<a href="./">Overview</a></header>
+<main>
+<div class="heading"><div><h1>Web hosting</h1><p>Host a website on your computer or local network. Pocket Node detects ready-to-serve production builds.</p></div><a href="./publish.html">Public hosting</a></div>
+<article>
+<h2>Project setup</h2>
+<form id="newSite">
+<label for="root">Project or website folder</label>
+<div class="field-row"><input id="root" required placeholder="E:\Sites\portfolio" autocomplete="off"><button type="button" id="browseFolder" hidden>Browse…</button><button type="button" id="inspect">Detect project</button><button type="button" id="example">Use example</button></div>
+<p class="hint">Enter the source project folder or a dedicated static output folder. Private files, credentials and uploads must stay outside the served folder.</p>
+<section id="inspection" class="inset" hidden>
+<div class="bar compact"><h2 id="framework"></h2><span id="readiness" class="pill"></span></div>
+<label for="output">Production output</label><select id="output"></select>
+<ul id="warnings"></ul>
+<div id="buildControls" hidden>
+<p>Run the project's existing <code>npm run build</code> script. Dependencies must already be installed. Scripts execute with your user permissions.</p>
+<label><input id="trusted" type="checkbox"> I trust this project and its build scripts.</label>
+<button type="button" id="build">Build project</button>
+</div>
+</section>
+<div class="settings">
+<label>Access<br><select id="mode"><option value="local">This computer only</option><option value="lan">Local network (LAN)</option></select></label>
+<label>Preferred port (optional)<br><input id="port" type="number" min="1024" max="65535" placeholder="Automatic"></label>
+</div>
+<label><input type="checkbox" id="autoPort"> If my preferred port is occupied, use an available port instead</label>
+<p class="hint">Leave the preferred port blank for automatic selection. Keep a fixed port for registered OAuth callbacks.</p>
+<div id="lan" class="inset" hidden><label>Network adapter<br><select id="network"></select></label><p>Anyone on this subnet can access an unprotected site. Share only public website files on a trusted network.</p>
+<label><input type="checkbox" id="tls"> Use LAN HTTPS (for email/SMS authentication)</label>
+<div id="tlsOptions" hidden>
+<label>Certificate source<br><select id="tlsSource"><option value="temporary">Temporary self-signed certificate (24 hours)</option><option value="import">Import existing certificate and key (PEM)</option></select></label>
+<p id="tlsHint">Temporary certificates are not automatically trusted. Verify the exact fingerprint on the client before entering credentials.</p>
+<div id="importFields" hidden>
+<label>DNS hostname (optional; leave blank for selected IP)<br><input id="tlsHostname" placeholder="app.example.com" autocomplete="off"></label>
+<label>Certificate / full chain path (PEM, leaf first)<br><input id="certPath" placeholder="E:\certificates\fullchain.pem" autocomplete="off"></label>
+<label>Private key path (unencrypted PEM)<br><input id="keyPath" placeholder="E:\certificates\privkey.pem" autocomplete="off"></label>
+<p>Use an existing matching certificate from your certificate provider. Keep both files outside every hosted project. DNS must already resolve to this PC. The client must trust the issuing CA; Pocket Node does not install trust roots or bypass warnings. For a public domain managed through the connector, use <a href="./publish.html">Public hosting</a>.</p>
+</div></div></div>
+<label><input id="spa" type="checkbox"> Enable SPA routing (React, Vue, Angular)</label>
+<p class="hint">For client-side routing, page refreshes can fall back to index.html. Missing assets and API requests still return 404.</p>
+<button class="primary" id="start">Start site</button>
+</form>
+</article>
+<p id="message" role="status" aria-live="polite"></p>
+<article id="buildStatus" hidden>
+<div class="bar compact"><h2>Build output</h2><span id="buildPhase" class="pill"></span><button id="cancelBuild" type="button" hidden>Stop build</button></div>
+<p id="buildRoot"></p>
+<pre id="buildLogs" class="terminal" tabindex="0"></pre>
+</article>
+<div class="bar"><h2>Running sites</h2><span class="hint">Updates every 3 seconds</span><button id="refresh">Refresh</button></div>
+<div id="sites"></div>
+<details><summary>Phone cannot open the site?</summary><p>Connect both devices to the same Wi-Fi, select the Wi-Fi adapter and scan the QR. Guest networks can isolate devices. If Windows Firewall asks, allow Node.js on your trusted private network only. Keep the laptop awake. After a network change, stop and start the site again.</p></details>
+<p>Exiting Pocket Node stops all sites. Public hosting requires a separate configured connector.</p>
+</main>
+</body></html>

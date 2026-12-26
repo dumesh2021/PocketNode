@@ -1,0 +1,40 @@
+# User data, credentials and local configuration (never commit)
+PocketNode-data/
+.env
+.env.*
+!.env.example
+.cloudflared/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.pem
+*.key
+*.pfx
+*.p12
+*.crt
+*.cer
+*.log
+theme-backup-/
+theme-backup-*/
+.local/
+# Dependencies, generated artifacts and Windows binaries
+node_modules/
+dist/
+build/
+target/
+*.exe
+*.dll
+*.nupkg
+*.partial
+*.built
+windows/payload.zip
+windows/sdk-*/
+*.zip
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

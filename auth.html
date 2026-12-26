@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authentication | Pocket Node</title><link rel="stylesheet" href="cloud.css"><link rel="stylesheet" href="auth.css"><script type="module" src="auth.js"></script></head>
+<body><header>Pocket Node · v0.16.0<a href="./">Overview</a></header><main>
+<h1>Authentication</h1><p>Manage website sign-in and verification messages.</p>
+<div class="bar"><select id="site" aria-label="Website"></select><button id="refresh">Refresh</button></div>
+<p id="message" role="alert"></p><p id="empty">Start a website in <a href="./hosting.html">Web hosting</a>.</p><article id="siteNotice" hidden><h2 id="siteMode"></h2><p id="siteReason"></p><pre id="siteFingerprint"></pre><a href="./hosting.html">Change hosting mode</a></article>
+<div id="panel" hidden>
+<div class="wizardHead"><div><h2>Guided authentication setup</h2><p>Choose a database, configure a sign-in method, test it, then require login.</p></div><button type="button" class="primary" id="openWizard">Start setup wizard</button></div>
+<article id="wizard" hidden>
+<div class="bar"><h2 id="wizTitle">1. Users database</h2><button type="button" id="closeWizard">Close wizard</button></div>
+<div id="wizError" role="status"></div>
+<section id="wiz1">
+<p>Choose a database to store user identities, or create one for this website.</p>
+<label>Existing database<select id="wizDatabase"></select></label>
+<label>New database name<input id="wizName" maxlength="40" placeholder="WebsiteUsers" autocomplete="off"></label>
+<button type="button" id="wizCreate">Create database</button><button type="button" class="primary" id="wizNext1">Continue</button>
+</section>
+<section id="wiz2" hidden>
+<p id="wizDbLabel"></p><label>Sign-in method<select id="wizProvider"></select></label>
+<div id="wizProviderHelp"></div>
+<form id="wizForm">
+<label id="wizAccountLabel"><span>Client or account ID</span><input id="wizAccount" autocomplete="off"></label>
+<label id="wizSenderLabel"><span>Verified sender</span><input id="wizSender" autocomplete="off"></label>
+<label id="wizSecretLabel"><span>Provider credential</span><input type="password" id="wizSecret" autocomplete="new-password"></label>
+<p>Credentials are kept in memory while the website runs. Email/SMS requires a configured provider and internet. Provider charges may apply.</p>
+<button type="button" id="wizBack2">Back</button><button class="primary" id="wizSave">Save and continue</button>
+</form>
+
+</section>
+<section id="wiz3" hidden>
+<p id="wizTestText"></p>
+<p id="wizTestStatus"></p><div class="wizardActions"><a id="wizTestLink" target="_blank" rel="noreferrer">Open test sign-in in browser</a><button id="wizCheck" type="button">Check sign-in</button></div>
+<p>Do not enter credentials until the HTTPS certificate is trusted or its temporary fingerprint has been independently verified. Test with your own account. The browser opens outside the desktop administration window.</p>
+<button type="button" id="wizBack3">Back</button><button type="button" class="primary" id="wizProtect" disabled>Require login</button>
+</section>
+</article>
+<div id="advancedAuth">
+<div class="layout"><label>Users database<select id="database"></select></label><label><input type="checkbox" id="required"> Require login for all static files</label></div>
+<p><a href="./database.html">Create a database</a> for user profiles. Enabling another method lets its users sign in too. Separate backend APIs are outside this protection.</p>
+<nav><button data-tab="identity">Sign-in</button><button data-tab="email">Email</button><button data-tab="sms">SMS</button><button data-tab="template">Template editor</button></nav>
+<section id="settings"><div class="layout"><article><h2 id="title">Providers</h2><div id="choices"></div></article>
+<article><h2 id="provider"></h2><p id="help"></p><pre id="urls"></pre>
+<form id="form">
+<label id="idLabel"><span></span><input id="account" autocomplete="off"></label>
+<label id="issuerLabel">Trusted issuer URL<input id="issuer" placeholder="https://your-tenant.example.com"></label>
+<label id="senderLabel"><span></span><input id="from"></label>
+<label id="secretLabel"><span></span><input id="secret" type="password" autocomplete="new-password"></label>
+<p id="security">Credentials stay in server memory until the site stops. Re-enter after restarting. Live messages may incur provider charges.</p>
+<button class="primary">Save provider</button><button id="remove" type="button">Remove</button>
+</form></article></div></section>
+<section id="designer" hidden><div class="editor"><article><h2>Verification message</h2>
+<label>Colour preset<select id="palette"><option value="">Custom</option><option value="charcoal">Charcoal</option><option value="forest">Forest</option><option value="indigo">Indigo</option><option value="copper">Copper</option></select></label><form id="template"><div id="fields"></div><p>Use {{brand}}, {{minutes}} and {{code}}. The email already includes a code block.</p><button class="primary">Save template</button><button id="reset" type="button">Reset fields</button></form></article>
+<article><div class="bar"><h2>Preview</h2><button id="size">Mobile</button></div><p id="subjectLine"></p><iframe sandbox title="Verification email" id="preview"></iframe><button type="button" id="export">Export email HTML</button><h3>SMS</h3><p id="smsText"></p></article></div></section>
+<article id="enabled" hidden><h2>Accounts and sessions</h2><p id="stats"></p><a id="login" target="_blank" rel="noreferrer">Open sign-in page</a>
+<p>Saving changes signs everyone out. Sessions expire after eight hours.</p>
+<button id="revoke">Sign everyone out</button><button id="disable">Disable authentication</button></article>
+<details><summary>Website integration</summary><pre>&lt;div data-pocket-login&gt;&lt;/div&gt;
+&lt;script type="module" src="/_pn/sdk.js"&gt;&lt;/script&gt;</pre><p>Embed this once in your page body or link to /_pn/login. GET /_pn/session returns the signed-in profile. Use provider and sub together for identity. Never merge users by email.</p></details>
+</div></div></main></body></html>
