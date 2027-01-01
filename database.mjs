@@ -1,5 +1,6 @@
+import {lstatSync,realpathSync} from 'node:fs'
 import {mkdir,readdir,lstat,open,realpath} from 'node:fs/promises'
-import {isAbsolute,join} from 'node:path'
+import {basename,dirname,isAbsolute,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {body,check,json,fail,samePath} from './files.mjs'
 import {databaseBackups} from './database-backup.mjs'
@@ -98,12 +99,39 @@ function execute(db,action,d){
  return {ok:true}
 }
 
+function canonicalRoot(raw){
+ const trimmed=raw.length>3?raw.replace(/[\\/]$/,''):raw
+ if(process.platform!=='win32'||!isAbsolute(trimmed))return trimmed
+ const tail=[]
+ let cur=trimmed
+ while(cur){
+  try{
+   lstatSync(cur)
+   for(let p=cur;;){
+    if(lstatSync(p).isSymbolicLink())return trimmed
+    const parent=dirname(p)
+    if(parent===p)break
+    p=parent
+   }
+   const resolved=join(realpathSync.native(cur),...tail)
+   return resolved.length>3?resolved.replace(/[\\/]$/,''):resolved
+  }catch(e){
+   if(e?.code!=='ENOENT')return trimmed
+   const parent=dirname(cur)
+   if(parent===cur)return trimmed
+   tail.unshift(basename(cur))
+   cur=parent
+  }
+ }
+ return trimmed
+}
 function defaultDataRoot(){
  const env=process.env.POCKET_NODE_DATA
  if(env&&isAbsolute(env))return env.replace(/[\\/]$/,'')
  return fileURLToPath(new URL('../PocketNode-data',import.meta.url)).replace(/[\\/]$/,'')
 }
 export function databases(root=defaultDataRoot(),openExternal){
+ root=canonicalRoot(root)
  let writeLocked=()=>false
  async function directory(){
   await mkdir(root,{recursive:true,mode:0o700})
