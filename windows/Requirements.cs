@@ -2,9 +2,16 @@ using System;
 using System.IO;
 using System.Diagnostics;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32;
 
 internal static class Requirements {
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+ static extern int GetCurrentPackageFullName(ref int length,StringBuilder name);
+ public static bool IsPackaged(){
+  try{int len=0;return GetCurrentPackageFullName(ref len,null)==122;}catch{return false;}
+ }
  const string WebViewKey=@"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
  static object Read(RegistryHive hive,RegistryView view,string path,string key){
   try{using(var root=RegistryKey.OpenBaseKey(hive,view))using(var sub=root.OpenSubKey(path))return sub==null?null:sub.GetValue(key);}catch{return null;}
@@ -18,7 +25,11 @@ internal static class Requirements {
   return null;
  }
  public static string FindNode(){
-  var dirs=new List<string>();dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"nodejs"));
+  var dirs=new List<string>();
+  string appDir=AppDomain.CurrentDomain.BaseDirectory;
+  dirs.Add(Path.Combine(appDir,"runtime"));
+  dirs.Add(appDir);
+  dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"nodejs"));
   dirs.AddRange((Environment.GetEnvironmentVariable("PATH")??"").Split(';'));
   foreach(string dir in dirs){
    try{

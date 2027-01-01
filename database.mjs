@@ -1,5 +1,5 @@
 import {mkdir,readdir,lstat,open,realpath} from 'node:fs/promises'
-import {join} from 'node:path'
+import {isAbsolute,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {body,check,json,fail,samePath} from './files.mjs'
 import {databaseBackups} from './database-backup.mjs'
@@ -98,7 +98,12 @@ function execute(db,action,d){
  return {ok:true}
 }
 
-export function databases(root=fileURLToPath(new URL('../PocketNode-data',import.meta.url)).replace(/[\\/]$/,''),openExternal){
+function defaultDataRoot(){
+ const env=process.env.POCKET_NODE_DATA
+ if(env&&isAbsolute(env))return env.replace(/[\\/]$/,'')
+ return fileURLToPath(new URL('../PocketNode-data',import.meta.url)).replace(/[\\/]$/,'')
+}
+export function databases(root=defaultDataRoot(),openExternal){
  let writeLocked=()=>false
  async function directory(){
   await mkdir(root,{recursive:true,mode:0o700})

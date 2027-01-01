@@ -1,0 +1,47 @@
+name: Build Windows Installer & MSIX
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Validate package & run tests
+        run: |
+          node release-package.mjs --check-source
+          npm test
+
+      - name: Download pinned WebView2 SDK & build Setup.exe
+        shell: powershell
+        run: |
+          $version = '1.0.2903.40'
+          $pkg = "windows\Microsoft.Web.WebView2.$version.nupkg"
+          Invoke-WebRequest -UseBasicParsing -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$version/microsoft.web.webview2.$version.nupkg" -OutFile $pkg
+          .\windows\build.ps1 -Installer -Force
+
+      - name: Build Microsoft Store MSIX package
+        shell: powershell
+        run: |
+          .\windows\msix\build-msix.ps1
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketNode-Windows-Packages
+          path: |
+            PocketNode-Setup.exe
+            PocketNode-Setup.exe.sha256
+            PocketNode-0.23.0-x64.msix
+            PocketNode-0.23.0-x64.msix.sha256

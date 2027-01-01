@@ -41,3 +41,6 @@ Thumbs.db
 
 windows/payload.manifest
 PocketNode-Setup.exe.sha256
+*.msix
+*.msix.sha256
+windows/msix/stage/

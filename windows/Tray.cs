@@ -43,6 +43,9 @@ class Tray : ApplicationContext {
    WorkingDirectory=AppDomain.CurrentDomain.BaseDirectory,UseShellExecute=false,
    CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardInput=true,RedirectStandardError=true
   };
+  if(Requirements.IsPackaged()){
+   node.StartInfo.EnvironmentVariables["POCKET_NODE_DATA"]=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"PocketNode","PocketNode-data");
+  }
   node.OutputDataReceived+=(s,e)=>{
    if(e.Data!=null && Regex.IsMatch(e.Data,@"^Open http://127\.0\.0\.1:[0-9]{1,5}/[0-9a-f]{32}/$"))url=e.Data.Substring(5);
   };

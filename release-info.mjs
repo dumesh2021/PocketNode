@@ -22,10 +22,11 @@ export function releaseInfo(store,appRoot=dirname(fileURLToPath(import.meta.url)
   try{preferences=prefs(db=>db.prepare('SELECT name,interval FROM preferences WHERE id=1').get()??null)}catch{storage=false}
   const [major,minor]=process.versions.node.split('.').map(Number)
   const runtime=(major>24||major===24&&minor>=18)&&typeof DatabaseSync.prototype.setAuthorizer==='function'&&typeof backup==='function'&&typeof crc32==='function'
+  const storeMode=Boolean(process.env.POCKET_NODE_DATA)&&existsSync(join(appRoot,'AppxManifest.xml'))
   const installed=basename(appRoot)==='app-'+VERSION&&basename(dirname(appRoot))==='PocketNode'&&existsSync(join(appRoot,'PocketNode.manifest'))
   let versions=[]
   if(installed)try{versions=readdirSync(dirname(appRoot),{withFileTypes:true}).filter(d=>d.isDirectory()&&/^app-\d+\.\d+\.\d+$/.test(d.name)).map(d=>d.name.slice(4)).sort()}catch{}
-  return {version:VERSION,preferences,host:hostname().slice(0,40),dataFolder:store.root,mode:installed?'Installed':'Portable',versions,checks:[
+  return {version:VERSION,preferences,host:hostname().slice(0,40),dataFolder:store.root,mode:storeMode?'Microsoft Store':installed?'Installed':'Portable',versions,checks:[
    {name:'Node.js and SQLite',ok:runtime,detail:process.versions.node},
    {name:'Local data storage',ok:storage,detail:storage?'Private settings database available':'Cannot open private settings database'},
   ],platform:process.platform+' / '+process.arch}

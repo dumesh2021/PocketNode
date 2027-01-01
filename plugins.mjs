@@ -1,6 +1,6 @@
 import {execFile as execFileCb,spawn} from 'node:child_process'
 import {createHash} from 'node:crypto'
-import {lstatSync,realpathSync} from 'node:fs'
+import {accessSync,constants,existsSync,lstatSync,realpathSync} from 'node:fs'
 import {chmod,mkdir,open,rename,rm} from 'node:fs/promises'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -105,8 +105,12 @@ export function plugins(store,{
   return 'Verified'
  }
 
+ function appRootWritable(){
+  if(existsSync(join(appRoot,'AppxManifest.xml')))return false
+  try{accessSync(appRoot,constants.W_OK);return true}catch{return false}
+ }
  function catalog(){
-  const cfSpec=cloudflaredDownload(),cfState=detect('cloudflared'),dbState=detect('db-drivers')
+  const cfSpec=cloudflaredDownload(),cfState=detect('cloudflared'),dbState=detect('db-drivers'),canInstallDb=appRootWritable()
   return [
    {
     id:'cloudflared',
@@ -142,8 +146,8 @@ export function plugins(store,{
     installed:dbState.installed,
     source:dbState.source,
     uninstallable:false,
-    autoInstall:true,
-    autoReason:null,
+    autoInstall:canInstallDb,
+    autoReason:canInstallDb?null:'Microsoft Store package directory is read-only. Use SQLite locally, or install drivers in a portable build.',
     manualPath:join(appRoot,'node_modules'),
     manualUrl:null,
     detectedVersion:dbState.installed?(versions.get('db-drivers')||'pg + mysql2'):null,
