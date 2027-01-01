@@ -105,7 +105,7 @@ sealed class SetupWizard : Form {
   backBtn.Visible=(n==2);cancelBtn.Visible=(n<4);cancelBtn.Enabled=!installing;
   if(n==1){
    stepBadge.Text="Step 1 of 4";
-   bodyTitle.Text="Welcome to Pocket Node Setup";
+   bodyTitle.Text=InstallSupport.Exists(InstallSupport.Target)?"Update or Reinstall Pocket Node":"Welcome to Pocket Node Setup";
    bodyText.Text="This wizard installs Pocket Node "+ReleaseInfo.Version+" for your Windows user account. Existing app versions and shared user data in PocketNode-data are preserved.";
    detailText.ForeColor=TextMain;
    detailText.Text="Install folder:\r\n"+InstallSupport.Target+"\r\n\r\nShared data:\r\n"+Path.Combine(InstallSupport.Home,"PocketNode-data");
@@ -195,14 +195,18 @@ sealed class SetupWizard : Form {
       InstallSupport.EnsureDirectory(InstallSupport.Home);
       InstallSupport.EnsureDirectory(InstallSupport.Maintenance);
       long size=items.Sum(x=>x.Size);
+      bool sameExisting=false;
       if(InstallSupport.Exists(target)){
+       InstallSupport.CheckDirectory(target);
        string marker=InstallSupport.CheckedPath(target,ReleaseInfo.ManifestName);
-       if(!File.Exists(marker)||new FileInfo(marker).Length!=manifest.Length||!File.ReadAllBytes(marker).SequenceEqual(manifest)||items.Any(x=>!InstallSupport.Matches(InstallSupport.CheckedPath(target,x.Name),x)))
-        throw new IOException("Existing version differs from this package. It was not overwritten.");
+       sameExisting=File.Exists(marker)&&new FileInfo(marker).Length==manifest.Length&&File.ReadAllBytes(marker).SequenceEqual(manifest)&&items.All(x=>InstallSupport.Matches(InstallSupport.CheckedPath(target,x.Name),x));
+      }
+      if(sameExisting){
        Report(85,"Existing verified version matches package.");
       }else{
        if(new DriveInfo(Path.GetPathRoot(target)).AvailableFreeSpace<size+32L*1024*1024)throw new IOException("Insufficient free disk space.");
        string stage=Path.Combine(InstallSupport.Home,"install-"+Guid.NewGuid().ToString("N"));
+       string backup=Path.Combine(InstallSupport.Home,"backup-"+Guid.NewGuid().ToString("N"));
        try{
         Directory.CreateDirectory(stage);
         int count=items.Count;
@@ -216,14 +220,21 @@ sealed class SetupWizard : Form {
          Report(pct,"Extracted ("+(i+1)+"/"+count+"): "+item.Name);
         }
         File.WriteAllBytes(Path.Combine(stage,ReleaseInfo.ManifestName),manifest);
-        Directory.Move(stage,target);
+        if(InstallSupport.Exists(target))Directory.Move(target,backup);
+        try{
+         Directory.Move(stage,target);
+        }catch{
+         if(!InstallSupport.Exists(target)&&InstallSupport.Exists(backup))Directory.Move(backup,target);
+         throw;
+        }
+        if(InstallSupport.Exists(backup))Directory.Delete(backup,true);
        }finally{if(Directory.Exists(stage))Directory.Delete(stage,true);}
       }
       published=true;
       Report(90,"Registering uninstaller and shortcuts...");
       string source=InstallSupport.CheckedPath(target,"PocketNode-Uninstall.exe");
-      if(!InstallSupport.Exists(InstallSupport.Uninstaller))File.Copy(source,InstallSupport.Uninstaller,false);
-      else if(!InstallSupport.SameFile(source,InstallSupport.Uninstaller))throw new IOException("Maintenance helper conflict. Existing files were preserved.");
+      if(InstallSupport.Exists(InstallSupport.Uninstaller))InstallSupport.NoReparse(InstallSupport.Uninstaller);
+      if(!InstallSupport.Exists(InstallSupport.Uninstaller)||!InstallSupport.SameFile(source,InstallSupport.Uninstaller))File.Copy(source,InstallSupport.Uninstaller,true);
       InstallSupport.CreateShortcuts(createDesktop);
       InstallSupport.Register(size);
       Report(100,"Done.");
