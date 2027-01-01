@@ -103,14 +103,17 @@ internal static class InstallSupport {
   if(!File.Exists(path)||new FileInfo(path).Length>65536)throw new IOException("Installed package manifest is missing or invalid. No files were removed.");
   using(var f=File.OpenRead(path))return ReadManifest(f);
  }
- public static string[] ShortcutPaths(){
+ public static string[] ShortcutPaths(bool includeDesktop=true){
   string title="Pocket Node "+ReleaseInfo.Version+".lnk";
-  return new[]{Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),title),Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),title)};
+  var list=new List<string>();
+  if(includeDesktop)list.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),title));
+  list.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs),title));
+  return list.ToArray();
  }
  static dynamic Shell(){return Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));}
- public static void CreateShortcuts(){
+ public static void CreateShortcuts(bool includeDesktop=true){
   dynamic shell=Shell();
-  foreach(string link in ShortcutPaths()){
+  foreach(string link in ShortcutPaths(includeDesktop)){
    if(Exists(link)){
     NoReparse(link);dynamic existing=shell.CreateShortcut(link);
     if(!Equal((string)existing.TargetPath,App))throw new IOException("An unrelated shortcut already exists: "+link);

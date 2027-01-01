@@ -1,10 +1,12 @@
 import {isHidden} from './visibility.js'
 const $=id=>document.getElementById(id)
-let revision=0,busy=false,polling=false,building=false,project=null,checkedInput='',seenBuild=null,managedBackend=null
+let revision=0,busy=false,polling=false,building=false,project=null,checkedInput='',seenBuild=null,managedBackend=null,availableNetworks=[]
 const root=()=>$('root').value.trim().replace(/^"|"$/g,'')
 function mode(){
  const lan=$('mode').value==='lan'
  $('lan').hidden=!lan
+ $('lanHint').hidden=!lan||Boolean($('network').value)
+ $('lanHint').textContent=availableNetworks.length?'Select a Wi-Fi / LAN network adapter above to enable Start site.':'No private Wi-Fi / LAN IPv4 adapter found. Connect to Wi-Fi or Ethernet and click Refresh.'
  $('remember').disabled=lan;if(lan)$('remember').checked=false
  $('tlsOptions').hidden=!lan||!$('tls').checked
  $('tlsHint').hidden=$('tlsSource').value!=='temporary'
@@ -61,7 +63,11 @@ function render(site,opened){
  link.href=site.url;link.target='_blank';link.rel='noopener noreferrer'
  top.append(link)
  const actions=element('div',undefined,'site-actions')
- actions.append(button('Restart',()=>update('restart',{port:site.port})),button('Stop',()=>update('stop',{port:site.port})))
+ actions.append(
+  button(site.lan?'Switch to Local':'Switch to LAN',()=>switchMode(site)),
+  button('Restart',()=>update('restart',{port:site.port})),
+  button('Stop',()=>update('stop',{port:site.port}))
+ )
  top.append(actions);card.append(top)
  card.append(element('p',site.root),element('small',site.framework+' · '+(site.lan?(site.secure?'LAN HTTPS':'LAN HTTP'):'This computer')+' · '+(site.spa?'SPA routing enabled':'Static routing')))
  const stats=element('div',undefined,'site-stats')
@@ -120,8 +126,9 @@ async function api(action,data){
 function renderState(result){
  building=result.building
  managedBackend=result.backend
+ availableNetworks=result.networks||[]
  const previous=$('network').value
- const networks=result.networks.map(n=>[n.name+' · '+n.ip,n.ip])
+ const networks=availableNetworks.map(n=>[n.name+' · '+n.ip,n.ip])
  if(networks.length!==1)networks.unshift([networks.length?'Select a network':'No private IPv4 adapter found',''])
  // Avoid resetting the adapter selector on every poll.
  if(JSON.stringify([...$('network').options].map(o=>[o.text,o.value]))!==JSON.stringify(networks)){
@@ -169,7 +176,12 @@ async function update(action='state',data,quiet=false){
  try{
   const result=await api(action,data)
   renderState(result)
-  if(action==='start'){$('newSite').reset();$('inspection').hidden=true;project=null;checkedInput='';$('message').textContent='Website started. Open its address below.'}
+  if(action==='start'){
+   $('root').value='';$('port').value='';$('spa').checked=false;$('remember').checked=false;$('trusted').checked=false
+   $('inspection').hidden=true;project=null;checkedInput=''
+   $('message').textContent=data?.mode==='lan'?'Website started on LAN! Open the URL or scan the QR code below.':'Website started! Open its address below.'
+   $('sites').scrollIntoView?.({behavior:'smooth',block:'nearest'})
+  }
   if(action==='restart')$('message').textContent='Website restarted on the same address.'
   if(action==='stop')$('message').textContent='Website stopped.'
   if(action==='reload-tls')$('message').textContent='Certificate reloaded. Verify the new fingerprint on clients.'
@@ -180,8 +192,27 @@ async function update(action='state',data,quiet=false){
 $('newSite').onsubmit=async e=>{
  e.preventDefault()
  if(!project||checkedInput!==root())await inspect()
- if(!project||checkedInput!==root()||!$('output').value)return
+ if(!project||checkedInput!==root()||!$('output').value){
+  if(!$('message').textContent)$('message').textContent=project?.warnings?.[0]||'Select a valid website folder with index.html before starting.'
+  return
+ }
  update('start',{root:root(),output:$('output').value,port:Number($('port').value),mode:$('mode').value,ip:$('network').value,tls:$('tls').checked,tlsSource:$('tlsSource').value,hostname:$('tlsHostname').value.trim(),certPath:$('certPath').value.trim(),keyPath:$('keyPath').value.trim(),autoPort:$('autoPort').checked,spa:$('spa').checked,remember:$('remember').checked})
+}
+async function switchMode(site){
+ if(busy)return
+ const toLan=!site.lan
+ const ip=toLan?($('network').value||availableNetworks[0]?.ip):''
+ if(toLan&&!ip){$('message').textContent='Connect to a private Wi-Fi or LAN network before switching to LAN mode.';return}
+ revision++;busy=true;mode();$('message').textContent=''
+ try{
+  await api('stop',{port:site.port})
+  const result=await api('start',{root:site.projectRoot,output:site.root,port:0,mode:toLan?'lan':'local',ip,spa:site.spa,autoPort:true})
+  renderState(result)
+  $('message').textContent=toLan?'Switched to LAN! Open the URL or scan the QR code below.':'Switched to This computer only.'
+ }catch(e){
+  $('message').textContent=e.message
+  try{renderState(await api('state'))}catch{}
+ }finally{busy=false;mode()}
 }
 if(window.chrome?.webview){
  $('browseFolder').hidden=false

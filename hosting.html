@@ -32,7 +32,7 @@
 </div>
 <label><input type="checkbox" id="autoPort"> If my preferred port is occupied, use an available port instead</label>
 <p class="hint">Leave the preferred port blank for automatic selection. Keep a fixed port for registered OAuth callbacks.</p>
-<div id="lan" class="inset" hidden><label>Network adapter<br><select id="network"></select></label><p>Anyone on this subnet can access an unprotected site. Share only public website files on a trusted network.</p>
+<div id="lan" class="inset" hidden><label>Network adapter<br><select id="network"></select></label><p id="lanHint" class="hint bad" hidden></p><p>Anyone on this subnet can access an unprotected site. Share only public website files on a trusted network.</p>
 <label><input type="checkbox" id="tls"> Use LAN HTTPS (for email/SMS authentication)</label>
 <div id="tlsOptions" hidden>
 <label>Certificate source<br><select id="tlsSource"><option value="temporary">Temporary self-signed certificate (24 hours)</option><option value="import">Import existing certificate and key (PEM)</option></select></label>
